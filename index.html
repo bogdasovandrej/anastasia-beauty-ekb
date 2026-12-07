@@ -544,6 +544,21 @@
         k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
     })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=108994204', 'ym');
     ym(108994204, 'init', {ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true});
+    var MK_COUNTER=108994204;
+    var MK_EXPERIMENT='hero_cta_copy_v1';
+    function mkGoal(name,params){
+      try{if(typeof window.ym==='function')window.ym(MK_COUNTER,'reachGoal',name,params||{});}catch(error){}
+    }
+    function mkVariant(){
+      try{
+        var key='mk_'+MK_EXPERIMENT,stored=window.localStorage.getItem(key);
+        if(stored==='control'||stored==='time')return stored;
+        var value=Math.random()<.5?'control':'time';
+        window.localStorage.setItem(key,value);
+        return value;
+      }catch(error){return 'control'}
+    }
+    var mkHeroVariant=mkVariant();
 </script>
 <noscript><div><img src="https://mc.yandex.ru/watch/108994204" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
 <!-- /Yandex.Metrika counter -->
@@ -1447,17 +1462,22 @@ document.getElementById('calGrid').addEventListener('click',function(e){
   pickedDay=cell.dataset.day;
   dayHint.textContent=ruDate(pickedDay);
   dayHint.classList.add('picked');
+  mkGoal('booking_day_select');
   render();
   loadSlots();
   document.getElementById('bform').scrollIntoView({behavior:'smooth',block:'nearest'});
 });
-svcSel.addEventListener('change',loadSlots);
+svcSel.addEventListener('change',function(){
+  mkGoal('booking_service_select');
+  loadSlots();
+});
 
 // выбор времени
 slotsBox.addEventListener('click',function(e){
   var b=e.target.closest('.slot');
   if(!b||b.classList.contains('busy'))return;
   pickedStart=+b.dataset.min;
+  mkGoal('booking_slot_select');
   [].forEach.call(slotsBox.querySelectorAll('.slot'),function(x){x.classList.remove('on')});
   b.classList.add('on');
 });
@@ -1482,7 +1502,11 @@ bform.addEventListener('submit',function(e){
   else if(!name)problem='Напишите, как к вам обращаться';
   else if(digits<10)problem='Проверьте номер телефона';
   else if(!agree.checked){problem='Отметьте согласие на обработку данных';agree.parentNode.classList.add('bad')}
-  if(problem){bnote.className='bform-note err';bnote.textContent=problem;return;}
+  mkGoal('booking_submit_attempt');
+  if(problem){
+    mkGoal('booking_validation_error',{reason:!pickedDay?'day':pickedStart===null?'time':!name?'name':digits<10?'phone':'consent'});
+    bnote.className='bform-note err';bnote.textContent=problem;return;
+  }
 
   btn.disabled=true;btn.querySelector('span').textContent='Записываю…';
   apiPost('/book',{name:name,phone:phone,service:svcSel.value,
@@ -1498,7 +1522,8 @@ bform.addEventListener('submit',function(e){
         '<br><br>Анастасия свяжется с вами, чтобы подтвердить.'+
         '<br><br><a href="https://t.me/more_krasok_zapis_bot" target="_blank" rel="noopener" '+
         'style="color:var(--rose-deep);font-weight:700">Напомнить о записи в Telegram →</a>';
-      if(window.ym)ym(108994204,'reachGoal','booking');
+      mkGoal('booking_success',{experiment:MK_EXPERIMENT,variant:mkHeroVariant});
+      mkGoal('booking',{experiment:MK_EXPERIMENT,variant:mkHeroVariant});
       return;
     }
     fail(res&&res.error);
@@ -1514,6 +1539,7 @@ bform.addEventListener('submit',function(e){
       if(!taken){fail();return;}
       bform.classList.add('sent');
       bnote.className='bform-note ok';
+      mkGoal('booking_uncertain');
       bnote.innerHTML='✅ Похоже, вы записаны<br>'+ruDate(day)+'<br>'+svcSel.value+
         '<br><br>Связь прервалась, но время уже за вами. Анастасия свяжется, чтобы подтвердить. '+
         'Если сомневаетесь — позвоните: '+PHONE_TEXT;
@@ -1522,6 +1548,7 @@ bform.addEventListener('submit',function(e){
   function hm(t){var p=String(t||'').split(':');return (+p[0])*60+(+p[1]||0)}
 
   function fail(msg){
+    mkGoal('booking_failure');
     btn.disabled=false;btn.querySelector('span').textContent='Записаться';
     bnote.className='bform-note err';
     bnote.textContent=msg||('Не удалось записаться. Позвоните, пожалуйста: '+PHONE_TEXT);
@@ -1529,6 +1556,30 @@ bform.addEventListener('submit',function(e){
     loadSlots();
   }
 });
+
+var heroCta=document.querySelector('.hero-btns .btn-brand span');
+if(heroCta&&mkHeroVariant==='time')heroCta.textContent='Выбрать время';
+mkGoal('experiment_view',{experiment:MK_EXPERIMENT,variant:mkHeroVariant});
+document.querySelectorAll('a[href="#booking"]').forEach(function(link){
+  link.addEventListener('click',function(){mkGoal('booking_cta_click',{experiment:MK_EXPERIMENT,variant:mkHeroVariant})});
+});
+document.querySelectorAll('a[href^="tel:"],a[href^="https://t.me/"],a[href^="https://max.ru/"],a[href^="https://wa.me/"]').forEach(function(link){
+  link.addEventListener('click',function(){
+    var href=link.getAttribute('href')||'';
+    var channel=href.indexOf('tel:')===0?'phone':href.indexOf('max.ru')>=0?'max':href.indexOf('wa.me')>=0?'whatsapp':'telegram';
+    mkGoal('contact_click',{channel:channel});
+  });
+});
+if('IntersectionObserver' in window){
+  var bookingSeen=false;
+  new IntersectionObserver(function(entries,observer){
+    if(!bookingSeen&&entries[0].isIntersecting){
+      bookingSeen=true;
+      mkGoal('booking_form_view',{experiment:MK_EXPERIMENT,variant:mkHeroVariant});
+      observer.disconnect();
+    }
+  },{threshold:.25}).observe(bform);
+}
 
 // ---- появление при скролле ----
 var io=new IntersectionObserver(function(es){

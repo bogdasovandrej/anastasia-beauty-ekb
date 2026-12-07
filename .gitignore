@@ -19,3 +19,4 @@ yandex-price.xlsx
 
 analytics/
 bot/.planer-key
+__pycache__/
