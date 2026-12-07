@@ -546,10 +546,16 @@
     ym(108994204, 'init', {ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true});
     var MK_COUNTER=108994204;
     var MK_EXPERIMENT='hero_cta_copy_v1';
+    // Пауза на время отпуска мастера: спрос и доступность слотов сейчас нетипичны.
+    var MK_EXPERIMENT_ACTIVE=false;
     function mkGoal(name,params){
       try{if(typeof window.ym==='function')window.ym(MK_COUNTER,'reachGoal',name,params||{});}catch(error){}
     }
+    function mkExperimentParams(){
+      return MK_EXPERIMENT_ACTIVE?{experiment:MK_EXPERIMENT,variant:mkHeroVariant}:{};
+    }
     function mkVariant(){
+      if(!MK_EXPERIMENT_ACTIVE)return 'control';
       try{
         var key='mk_'+MK_EXPERIMENT,stored=window.localStorage.getItem(key);
         if(stored==='control'||stored==='time')return stored;
@@ -1522,8 +1528,8 @@ bform.addEventListener('submit',function(e){
         '<br><br>Анастасия свяжется с вами, чтобы подтвердить.'+
         '<br><br><a href="https://t.me/more_krasok_zapis_bot" target="_blank" rel="noopener" '+
         'style="color:var(--rose-deep);font-weight:700">Напомнить о записи в Telegram →</a>';
-      mkGoal('booking_success',{experiment:MK_EXPERIMENT,variant:mkHeroVariant});
-      mkGoal('booking',{experiment:MK_EXPERIMENT,variant:mkHeroVariant});
+      mkGoal('booking_success',mkExperimentParams());
+      mkGoal('booking',mkExperimentParams());
       return;
     }
     fail(res&&res.error);
@@ -1558,10 +1564,10 @@ bform.addEventListener('submit',function(e){
 });
 
 var heroCta=document.querySelector('.hero-btns .btn-brand span');
-if(heroCta&&mkHeroVariant==='time')heroCta.textContent='Выбрать время';
-mkGoal('experiment_view',{experiment:MK_EXPERIMENT,variant:mkHeroVariant});
+if(heroCta&&MK_EXPERIMENT_ACTIVE&&mkHeroVariant==='time')heroCta.textContent='Выбрать время';
+if(MK_EXPERIMENT_ACTIVE)mkGoal('experiment_view',mkExperimentParams());
 document.querySelectorAll('a[href="#booking"]').forEach(function(link){
-  link.addEventListener('click',function(){mkGoal('booking_cta_click',{experiment:MK_EXPERIMENT,variant:mkHeroVariant})});
+  link.addEventListener('click',function(){mkGoal('booking_cta_click',mkExperimentParams())});
 });
 document.querySelectorAll('a[href^="tel:"],a[href^="https://t.me/"],a[href^="https://max.ru/"],a[href^="https://wa.me/"]').forEach(function(link){
   link.addEventListener('click',function(){
@@ -1575,7 +1581,7 @@ if('IntersectionObserver' in window){
   new IntersectionObserver(function(entries,observer){
     if(!bookingSeen&&entries[0].isIntersecting){
       bookingSeen=true;
-      mkGoal('booking_form_view',{experiment:MK_EXPERIMENT,variant:mkHeroVariant});
+      mkGoal('booking_form_view',mkExperimentParams());
       observer.disconnect();
     }
   },{threshold:.25}).observe(bform);
