@@ -531,9 +531,8 @@ async function createBooking(env, body, ctx) {
     return { ok: false, error: 'Это время уже прошло' };
   }
 
-  /* Та же услуга, тот же день и час, записана минуту назад — это не вторая
-     клиентка, а второе нажатие: ответ не дошёл, и человек нажал ещё раз.
-     Раньше он получал «время уже заняли» на собственную же запись. */
+  /* Повтор запроса подтверждаем только после сверки контактов. Совпадение
+     услуги и времени само по себе не доказывает, что это тот же клиент. */
   const same = await env.DB.prepare(
     'SELECT id, start_min, end_min FROM bookings ' +
       "WHERE day = ? AND start_min = ? AND service = ? AND status != 'cancelled' AND created_at > ? " +
@@ -542,23 +541,18 @@ async function createBooking(env, body, ctx) {
     .bind(day, start, service, new Date(Date.now() - 180000).toISOString())
     .first();
   if (same) {
-    return { ok: true, id: same.id, start: hhmm(same.start_min), end: hhmm(same.end_min), повтор: true };
-  }
-
-  const busy = await busyOn(env, day);
-  if (
-    busy.some(function (b) {
-      return start < b.end_min && b.start_min < start + dur;
-    })
-  ) {
-    return { ok: false, error: 'Это время только что заняли. Выберите другое, пожалуйста' };
+    const personal = await pdLoad(env, same.id);
+    if (personal && personal.name === name && phone.replace(/\D/g, '') === String(personal.phone || '').replace(/\D/g, '')) {
+      return { ok: true, id: same.id, start: hhmm(same.start_min), end: hhmm(same.end_min), повтор: true };
+    }
   }
 
   const res = await env.DB.prepare(
     /* Имя и телефон сюда больше не пишутся — они уходят в российское
        хранилище сразу после того, как станет известен номер записи. */
     'INSERT INTO bookings (day, start_min, end_min, service, status, created_at, client_chat, client_kind) ' +
-      'VALUES (?,?,?,?,?,?,?,?)',
+      'SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (' +
+      "SELECT 1 FROM bookings WHERE day = ? AND status != 'cancelled' AND start_min < ? AND end_min > ?)",
   )
     .bind(
       day,
@@ -569,9 +563,13 @@ async function createBooking(env, body, ctx) {
       new Date().toISOString(),
       body.clientChat ? String(body.clientChat) : null,
       body.clientKind || null,
+      day,
+      start + dur,
+      start,
     )
     .run();
 
+  if (!res.meta.changes) return { ok: false, error: 'Это время только что заняли. Выберите другое, пожалуйста' };
   const id = res.meta.last_row_id;
   /* Имя и телефон — в российское хранилище. Ждём ответа: у вызова есть срок
      в несколько секунд, а если хранилище молчит, отказ приходит сразу. Зато
