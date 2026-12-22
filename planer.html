@@ -134,7 +134,7 @@ background:linear-gradient(135deg,#d4a5a5,#b27d7d)}
 var HOSTS=['https://d5dlpkp30bicbqp0edul.7qsg961h.apigw.yandexcloud.net',
            'https://mk-bot.more-krasok-bot.workers.dev'];
 var FROM=480,TO=1200,STEP=30,DAYS_AHEAD=14,PARALLEL=4,WAIT=10000,RACE=4000;
-var KEY=null,day=null,data=null,pickStart=null,pickId=null;
+var KEY=null,day=null,data=null,pickStart=null,pickId=null,refreshSequence=0;
 
 function hhmm(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 function today(){return new Date(Date.now()+5*3600000).toISOString().slice(0,10)}
@@ -256,7 +256,12 @@ var bestHost=null; // адрес, который уже ответил в это
 function get(path){
   /* Как только один адрес ответил, ходим только к нему: иначе каждый из
      полутора десятков запросов снова висит на молчащем адресе по пять секунд. */
-  if(bestHost)return one(bestHost,path).catch(function(){bestHost=null;return get(path)});
+  if(bestHost){var host=bestHost;return one(host,path).catch(function(){
+    var failed=load('bad')||{};failed[host]=Date.now();save('bad',failed);
+    if(bestHost===host)bestHost=null;
+    var alternate=HOSTS.find(function(h){return h!==host});
+    return one(alternate,path,null,RACE).then(function(r){bestHost=alternate;save('host',alternate);return r});
+  })}
   var bad=load('bad')||{},now=Date.now();
   var hosts=HOSTS.filter(function(h){return !(bad[h]&&now-bad[h]<300000)});
   if(!hosts.length)hosts=HOSTS.slice();
@@ -303,12 +308,16 @@ function setOffline(on){document.getElementById('off').classList.toggle('on',on)
 function dayUrl(d){return '/planer/data?day='+d+(load('svc')?'&svc=0':'')}
 
 function refresh(){
-  return get(dayUrl(day)).then(function(d){
-    if(!d||d.error)return;
+  var requestedDay=day, sequence=++refreshSequence;
+  return get(dayUrl(requestedDay)).then(function(d){
+    if(!d||d.error||d.day!==requestedDay)throw new Error('Invalid day');
+    if(sequence!==refreshSequence&&requestedDay===day)return;
     if(d.услуги&&d.услуги.length)save('svc',d.услуги);
-    saveDay(day,d);data=loadDay(day)||d;setOffline(false);render();
+    saveDay(requestedDay,d);
+    if(sequence!==refreshSequence||requestedDay!==day)return;
+    data=loadDay(requestedDay)||d;setOffline(false);render();
     if(d.хранилище==='ок')flushNames();
-  }).catch(function(){setOffline(!loadDay(day))});
+  }).catch(function(){if(sequence===refreshSequence&&requestedDay===day)setOffline(true)});
 }
 
 /* Заранее забираем три недели вперёд. Ради этого всё и делалось: когда

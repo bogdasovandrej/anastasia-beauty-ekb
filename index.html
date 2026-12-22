@@ -1369,6 +1369,7 @@ function withTimeout(ms){
   return (window.AbortSignal&&AbortSignal.timeout)?{signal:AbortSignal.timeout(ms)}:{};
 }
 /* Чтение спрашиваем у обоих адресов сразу и берём тот, что ответил первым. */
+var bookingHost=null;
 function apiGet(path){
   var fails=0;
   return new Promise(function(res,rej){
@@ -1376,7 +1377,7 @@ function apiGet(path){
       fetch(h+path,withTimeout(6000)).then(function(r){
         if(!r.ok)throw new Error('HTTP '+r.status);
         return r.json();
-      }).then(res).catch(function(e){if(++fails===2)rej(e)});
+      }).then(function(data){if(!bookingHost)bookingHost=h;res(data)}).catch(function(e){if(++fails===2)rej(e)});
     });
   });
 }
@@ -1392,7 +1393,8 @@ function apiPost(path,body){
       return r.json().catch(function(){return null});
     });
   }
-  return once(API).catch(function(){return once(API2)});
+  var first=bookingHost||API;
+  return once(first).catch(function(){return once(first===API?API2:API)});
 }
 apiGet('/schedule.json').then(function(s){
   if(!s||!s.off||typeof s.off!=='object')return;
@@ -1434,7 +1436,9 @@ function resetSlots(msg){
   slotsBox.innerHTML='<p class="slots-empty">'+(msg||'Сначала выберите день')+'</p>';
 }
 
+var slotRequest=0;
 function loadSlots(){
+  var request=++slotRequest;
   if(!pickedDay)return;
   resetSlots('Смотрю свободное время…');
   var svc=svcSel.value;
@@ -1442,6 +1446,7 @@ function loadSlots(){
     apiGet('/slots?day='+pickedDay+'&service='+encodeURIComponent(svc)),
     apiGet('/busy?day='+pickedDay)
   ]).then(function(res){
+    if(request!==slotRequest)return;
     var free=(res[0]&&res[0].slots)||[],busy=(res[1]&&res[1].busy)||[];
     if(!free.length&&!busy.length){resetSlots('На этот день свободного времени нет. Позвоните — подберём.');return;}
     var items=free.map(function(s){return {t:s.start,min:s.min,free:true}})
@@ -1456,6 +1461,7 @@ function loadSlots(){
       slotsBox.innerHTML+='<p class="slots-empty">Свободного времени под эту услугу не осталось. Выберите другой день.</p>';
     }
   }).catch(function(){
+    if(request!==slotRequest)return;
     resetSlots('Не получилось загрузить время. Позвоните, пожалуйста: '+PHONE_TEXT);
   });
 }
@@ -1515,16 +1521,17 @@ bform.addEventListener('submit',function(e){
   }
 
   btn.disabled=true;btn.querySelector('span').textContent='Записываю…';
-  apiPost('/book',{name:name,phone:phone,service:svcSel.value,
-    day:pickedDay,start:pickedStart}).then(function(res){
+  var submittedDay=pickedDay,submittedStart=pickedStart,submittedService=svcSel.value;
+  apiPost('/book',{name:name,phone:phone,service:submittedService,
+    day:submittedDay,start:submittedStart}).then(function(res){
     if(res&&res.ok){
       bform.classList.add('sent');
       bnote.className='bform-note ok';
       /* Напоминание умеем слать только тем, кто записался через бота:
          у записи с сайта нет чата, куда писать. Поэтому предлагаем бота
          прямо в подтверждении, пока человек доволен и внимателен. */
-      bnote.innerHTML='✅ Вы записаны<br>'+ruDate(pickedDay)+
-        (res.start?', '+res.start+'—'+res.end:'')+'<br>'+svcSel.value+
+      bnote.innerHTML='✅ Вы записаны<br>'+ruDate(submittedDay)+
+        (res.start?', '+res.start+'—'+res.end:'')+'<br>'+submittedService+
         '<br><br>Анастасия свяжется с вами, чтобы подтвердить.'+
         '<br><br><a href="https://t.me/more_krasok_zapis_bot" target="_blank" rel="noopener" '+
         'style="color:var(--rose-deep);font-weight:700">Напомнить о записи в Telegram →</a>';
@@ -1539,16 +1546,14 @@ bform.addEventListener('submit',function(e){
      тогда выбранное время теперь занято. Проверяем, чтобы не писать
      «не удалось» тому, кто уже записан, и не толкать его записаться дважды. */
   function lostAnswer(){
-    var day=pickedDay,start=pickedStart;
+    var day=submittedDay,start=submittedStart;
     apiGet('/busy?day='+day).then(function(res){
       var taken=((res&&res.busy)||[]).some(function(b){return b.min===start||hm(b.start)===start});
       if(!taken){fail();return;}
       bform.classList.add('sent');
-      bnote.className='bform-note ok';
+      bnote.className='bform-note err';
       mkGoal('booking_uncertain');
-      bnote.innerHTML='✅ Похоже, вы записаны<br>'+ruDate(day)+'<br>'+svcSel.value+
-        '<br><br>Связь прервалась, но время уже за вами. Анастасия свяжется, чтобы подтвердить. '+
-        'Если сомневаетесь — позвоните: '+PHONE_TEXT;
+      bnote.textContent='Не удалось подтвердить запись на '+ruDate(day)+'. Это время уже занято. Пожалуйста, уточните запись у Анастасии: '+PHONE_TEXT;
     }).catch(function(){fail()});
   }
   function hm(t){var p=String(t||'').split(':');return (+p[0])*60+(+p[1]||0)}
