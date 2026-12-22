@@ -649,7 +649,7 @@ function icsForBooking(b) {
     'DTEND:' + icsTime(b.day, b.end),
     'SUMMARY:' + icsEscape(b.service + ' — ' + b.name),
     'DESCRIPTION:' + icsEscape(b.phone),
-    'LOCATION:' + icsEscape('ул. Донбасская, 4, Екатеринбург'),
+    'LOCATION:' + icsEscape('ул. 40-летия Октября, 15, кв. 24, Екатеринбург'),
     'BEGIN:VALARM',
     'TRIGGER:-PT1H',
     'ACTION:DISPLAY',
@@ -1157,7 +1157,7 @@ async function clientStart(env, chat) {
     text:
       'Студия красоты «Море красок»' +
       NL +
-      'Екатеринбург, Уралмаш, ул. Донбасская, 4' +
+      'Екатеринбург, Уралмаш, ул. 40-летия Октября, 15, кв. 24' +
       NL +
       NL +
       'Записаться можно прямо здесь — выберите услугу:',
@@ -1233,7 +1233,7 @@ async function handleMaxClient(env, update) {
             '📅 ' + ruDay(st.day) + NL +
             '🕐 ' + res.start + ' — ' + res.end + NL +
             '💅 ' + st.service + NL + NL +
-            'Адрес: ул. Донбасская, 4' + NL +
+            'Адрес: ул. 40-летия Октября, 15, кв. 24' + NL +
             'Напомним за сутки. Если планы изменятся — позвоните: ' + PHONE
           : '❌ ' + res.error,
       );
@@ -1254,7 +1254,7 @@ async function handleMaxClient(env, update) {
       env,
       chat,
       'Студия красоты «Море красок»' + NL +
-        'Екатеринбург, Уралмаш, ул. Донбасская, 4' + NL + NL +
+        'Екатеринбург, Уралмаш, ул. 40-летия Октября, 15, кв. 24' + NL + NL +
         'Записаться можно прямо здесь — выберите услугу:',
       maxServiceButtons(),
     );
@@ -1373,7 +1373,7 @@ async function handleClientBot(env, update) {
           st.service +
           NL +
           NL +
-          'Адрес: ул. Донбасская, 4' +
+          'Адрес: ул. 40-летия Октября, 15, кв. 24' +
           NL +
           'Напомню накануне. Если планы изменятся — позвоните: ' +
           PHONE
@@ -1542,7 +1542,7 @@ async function sendReminders(env, утро) {
         '📅 завтра, ' + ruDay(b.day) + NL +
         '🕐 ' + hhmm(b.start_min) + ' — ' + hhmm(b.end_min) + NL +
         '💅 ' + b.service + NL + NL +
-        'Студия «Море красок», ул. Донбасская, 4' + NL +
+        'Студия «Море красок», ул. 40-летия Октября, 15, кв. 24' + NL +
         'Если планы изменились, позвоните: ' + PHONE;
       try {
         if (await sendToClient(env, b, text)) {
