@@ -3,8 +3,8 @@
    Саму страницу и оформление держим в кэше и отдаём сразу, а обновление
    подтягиваем в фоне. Запросы к серверу через кэш не идут — их данные
    планер сам складывает в память телефона. */
-var CACHE = 'mk-planer-v7';
-var FILES = ['planer.html', 'manifest.webmanifest', 'images/logo.jpg', 'favicon.svg'];
+var CACHE = 'mk-planer-v8';
+var FILES = ['planer.html', 'planer-v2.html', 'planer-v2.webmanifest', 'manifest.webmanifest', 'images/logo.jpg', 'favicon.svg'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () {
@@ -29,7 +29,7 @@ self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   if (url.origin !== location.origin) return;   // данные с сервера не кэшируем
 
-  const page = new URL('planer.html', self.registration.scope);
+  const page = new URL(url.pathname.endsWith('/planer-v2.html') ? 'planer-v2.html' : 'planer.html', self.registration.scope);
   if (url.pathname === page.pathname) {
     // Ключ из ссылки никогда не попадает в Cache Storage.
     const update = fetch(page.href, {cache:'no-cache'}).then(async response => {

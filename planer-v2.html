@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#f2f5fa">
+<title>Планер 2 — Море красок</title>
+<link rel="manifest" href="planer-v2.webmanifest">
+<link rel="apple-touch-icon" href="images/logo.jpg">
+<style>
+:root{--bg:#f2f5fa;--card:#fff;--ink:#102442;--ink2:#51647b;--ink3:#a8a29e;--line:#dae2ef;
+--rose:#d4a5a5;--rose2:#b27d7d;--soft:#f7ebeb;--ok:#1d7a3f;--okbg:#e7f6ec;--off:#c07816;--offbg:#fdf3e3}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font:15px/1.5 -apple-system,system-ui,Roboto,sans-serif;background:var(--bg);color:var(--ink);
+padding-bottom:calc(30px + env(safe-area-inset-bottom))}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);
+border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 12px 10px}
+.nav{display:flex;align-items:center;gap:8px}
+.nav button{flex:none;width:46px;height:46px;border:1px solid var(--line);background:var(--card);
+border-radius:14px;font-size:20px;color:var(--ink)}
+.nav .t{flex:1;text-align:center}
+.nav .t b{display:block;font-size:16px}
+.nav .t span{font-size:12px;color:var(--ink3)}
+.strip{display:flex;gap:6px;overflow-x:auto;padding:10px 2px 2px;scrollbar-width:none}
+.strip::-webkit-scrollbar{display:none}
+.day{flex:none;min-width:52px;padding:8px 6px;border-radius:12px;border:1px solid var(--line);
+background:var(--card);text-align:center;font-size:12px;color:var(--ink2)}
+.day b{display:block;font-size:16px;color:var(--ink)}
+.day.off{background:var(--offbg);border-color:transparent;color:var(--off)}
+.day.off b{color:var(--off)}
+.day.on{background:var(--rose2);border-color:transparent;color:#fff}
+.day.on b{color:#fff}
+.day .cnt{display:block;font-size:10px;margin-top:2px;opacity:.85}
+.badge{display:block;text-align:center;margin-top:8px;font-size:12px;font-weight:700}
+.badge.w{color:var(--ok)}.badge.o{color:var(--off)}
+.offline{background:#fff4e5;color:#8a5a00;text-align:center;font-size:12.5px;padding:7px;display:none}
+.offline.on{display:block}
+.wrap{padding:12px}
+.cell{flex:1;min-height:38px;border:1px dashed var(--line);border-radius:12px;background:var(--card);
+display:flex;align-items:center;justify-content:center;color:var(--ink3);font-size:12.5px}
+.cell:active{background:var(--soft)}
+.empty{text-align:center;color:var(--ink2);padding:26px 10px}
+dialog{margin:auto;border:none;border-radius:20px;padding:0;width:min(420px,92vw);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(28,25,23,.45)}
+.dlg{padding:20px}
+.dlg h3{font-size:17px;margin-bottom:6px}
+.dlg label{display:block;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
+color:var(--ink3);margin:12px 0 5px}
+.dlg input,.dlg select{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:14px;
+font:15px inherit;background:var(--bg);color:var(--ink)}
+.btns{display:flex;gap:8px;margin-top:18px}
+.btns button{flex:1;padding:14px;border:none;border-radius:14px;font:700 15px inherit;color:#fff;
+background:linear-gradient(135deg,#d4a5a5,#b27d7d)}
+.btns button.gray{background:var(--bg);color:var(--ink2);border:1px solid var(--line)}
+.btns button.red{background:#c0392b}
+.msg{padding:10px 14px;border-radius:12px;font-size:13.5px;margin-top:12px;display:none}
+.msg.err{display:block;background:#fdeceb;color:#c0392b}
+.gate{padding:40px 24px;text-align:center}
+.gate input{width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;margin:14px 0;font:15px inherit}
+:root{--ink3:#51647b;--rose2:#153d75;--offbg:#fff0ac;--off:#714e08}
+#app,.gate{max-width:710px;margin:auto}
+.tools,#quick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px}
+.tools{justify-content:space-between}
+.tools button,.tools input,#quick button,.offline button{font:inherit;background:white;border:1px solid #dae2ef;padding:8px;color:#153d75;border-radius:12px;min-height:42px}
+.tools input{max-width:145px}.badge{margin:0}.day.booked,.bk{background:#d6f1e2;color:#144831}
+.day.on{outline:2px solid #153d75;outline-offset:-2px}
+.day.on.off{background:var(--offbg);color:var(--off)}
+.day.on b{color:inherit}.day .cnt{font-size:12px;opacity:1}
+.cell{min-height:45px;font-size:15px;color:#153d75}
+.hh{font-size:14px}.dlg select,.dlg input{font-size:16px}
+.btns{flex-wrap:wrap}.btns button,.btns button:not(.gray):not(.red){font:600 15px system-ui;min-width:100px}
+.btns button:not(.gray):not(.red){background:#153d75}
+#quick button{font-size:14px}.msg.ok{display:block;color:var(--ok)}
+button{cursor:pointer}button:disabled{opacity:.55}
+.nav .t b{font-size:18px}.nav .t span{font-size:14px}
+button,input,select{font-family:inherit;touch-action:manipulation}
+button:focus-visible,summary:focus-visible{outline:3px solid #3374de}
+.tools button{padding-inline:13px;font-weight:600}
+#monthOpen{background:var(--ink);color:white}
+#status{display:block;color:var(--ink2);font-size:13px;text-align:center;padding:9px 5px 0}
+#status button{padding:7px;border:0;background:transparent;color:#154885;text-decoration:underline}
+.day.unknown,.cal.unknown{background:#e2e8f1;color:#536987}
+.day.on{outline:3px solid #245ecc;background:white;color:var(--ink)}
+.day.on.booked{background:#cef3df}
+.day b{color:inherit}
+#month{width:min(450px,97vw);padding:14px}
+#caption{flex:1;text-align:center;font-size:17px;text-transform:capitalize}
+.monthGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;margin:14px 0}
+.monthGrid span{font-size:13px;color:var(--ink2)}
+.cal{min-height:46px;font-size:16px;border:1px solid #c5d0e0;color:var(--ink);background:white;border-radius:10px}
+.cal.off,.legend .off{background:var(--offbg);color:var(--off)}
+.cal.booked,.legend .booked{background:#d6f1e2;color:#144831;font-weight:bold}
+.cal small{display:block;font-size:11px}.cal[aria-current=date]{outline:2px solid #245ecc}
+.legend{display:flex;flex-wrap:wrap;gap:6px;font-size:12px}.legend span{padding:4px 7px;border:1px solid var(--line);border-radius:8px}
+.legend .unknown{background:#e2e8f1}
+#monthStatus{margin-top:10px;font-size:13px;color:var(--ink2)}
+.bk,details{width:100%;margin-bottom:10px;border:1px solid var(--line);border-radius:18px;text-align:left;background:white;overflow:hidden}
+.bk{display:grid;grid-template-columns:68px 1fr 14px;align-items:start;gap:10px;padding:15px 12px;color:var(--ink);font:inherit;border-left:5px solid #299670;overflow-wrap:anywhere}
+.bk strong{font-size:19px;line-height:1.3}.bk b{font-size:17px;line-height:1.4}.bk small{display:block;font-size:14px;color:var(--ink2)}
+.bk em{display:block;color:#126346;font:600 14px system-ui}
+.bk i{align-self:center;font-size:26px;font-style:normal;color:var(--ink2)}
+summary{display:flex;justify-content:space-between;align-items:center;padding:14px;cursor:pointer;gap:8px;color:#23436d;font-weight:600;font-size:16px}
+summary::-webkit-details-marker{display:none}
+summary small{display:block;font-size:13px;color:var(--ink2);font-weight:400}
+summary:after{content:'+ Записать';font-size:14px;color:#164a99;background:#eaf1ff;padding:10px 12px;border-radius:12px}
+details[open] summary:after{content:'Свернуть'}
+.times{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));padding:0 12px 14px;gap:6px}
+.cell{border:1px solid #c5d0e0;font-weight:600}
+#infoBody,#infoTitle{overflow-wrap:anywhere}
+#infoBody a{display:inline-block;padding:10px 14px;background:#eaf1ff;border-radius:12px;color:#174e94;font-weight:600}
+#infoEdit input{margin-top:8px}
+#info .btns button{min-width:42%}#infoDel{flex-basis:100%}
+#infoEditBtn,#addOk{background:#153d75;color:white}
+@media(max-height:560px){.top{position:static}}
+@media(max-width:350px){.tools button{padding-inline:7px}.dlg{padding:12px}.cal{font-size:14px}#month{padding:8px}}
+.picker{margin:12px 12px 0;padding:14px 16px;border:1px solid #dfe6f5;border-radius:20px;background:white}
+.picker label{display:block;font-weight:650;font-size:14px;color:#3e5175}
+.picker div{display:flex;align-items:center;gap:6px;margin-top:6px}
+.picker select{flex:1;min-width:0;height:48px;color:var(--ink);font:inherit;font-weight:600;background:#eff4ff;border:0;border-radius:12px;padding:0 12px}
+#clearFilter{width:44px;height:44px;border:1px solid var(--line);border-radius:50%;background:white;color:var(--ink);font-size:23px}
+#nearest{width:100%;margin-top:10px;border:none;border-radius:12px;min-height:46px;color:white;background:#143f86;font-size:15px;font-weight:650}
+#result:not(:empty){font-size:14px;margin-top:10px}
+#status{padding-top:5px}
+#reload{min-height:40px}
+#grid{padding-top:2px}
+footer{text-align:center;color:#506480;font-size:14px;padding:12px}
+footer a{color:#204f9d;display:inline-block;padding:12px 2px}
+.cell.hit{background:#153d75;color:white}
+.day,.bk,.cell{touch-action:manipulation}
+#next,#prev,#now{font-weight:bold}
+#dt::first-letter{text-transform:uppercase}
+#off button{margin-left:8px}
+#grid details[open] .times{grid-template-columns:repeat(auto-fit,minmax(68px,1fr))}
+@media(prefers-reduced-motion:no-preference){
+ .cell,.bk,.day{transition:background .2s,transform .15s}
+ .cell:active,.bk:active,.day:active{transform:scale(.97)}
+ .times,dialog[open]{animation:slide .18s ease-out}
+ @keyframes slide{from{transform:translateY(8px);opacity:.5}}
+}
+@media(max-width:350px){.monthGrid{gap:2px;grid-template-columns:repeat(7,minmax(0,1fr))}.cal small{font-size:10px}.top{padding-inline:7px}.nav .t b{font-size:16px}}
+</style>
+</head>
+<body>
+
+<div id="gate" class="gate" hidden>
+  <h2>Планер</h2>
+  <p style="color:#51647b;margin-top:8px">Вставьте ссылку с ключом, которую прислал бот.</p>
+  <input id="gateKey" placeholder="ключ или ссылка целиком">
+  <div class="btns"><button id="gateOk">Открыть</button></div>
+</div>
+
+<div id="app" hidden>
+  <div class="top">
+    <div class="nav">
+      <button id="prev" aria-label="Назад">←</button>
+      <div class="t"><b id="dt">—</b><span id="cnt"></span></div>
+      <button id="next" aria-label="Вперёд">→</button>
+    </div>
+    <div class="strip" id="strip"></div>
+    <div class="tools"><button id="now">Сегодня</button><span class="badge" id="wd"></span>
+      <button id="monthOpen">Весь месяц</button></div>
+  </div>
+  <div class="offline" id="off">Нет сети — показываю последние загруженные данные</div>
+  <div class="picker">
+    <label for="filterSvc">Какая услуга нужна?</label>
+    <div><select id="filterSvc"><option value="">Все свободные окна</option></select>
+      <button id="clearFilter" hidden aria-label="Сбросить услугу">×</button></div>
+    <button id="nearest" hidden>Найти ближайшее время</button>
+    <p id="result" role="status"></p>
+  </div>
+  <div id="status"><span id="sync" role="status"></span> <button id="reload">Обновить</button></div>
+  <div class="wrap" id="grid"></div>
+  <footer>Планер 2 · <a href="planer.html">Открыть привычный планер</a></footer>
+</div>
+
+<dialog id="month" aria-labelledby="caption">
+  <div class="nav"><button id="backMonth" aria-label="Предыдущий месяц">←</button>
+    <h3 id="caption"></h3><button id="forwardMonth" aria-label="Следующий месяц">→</button></div>
+  <div class="monthGrid" id="dates"></div>
+  <div class="legend"><span>Рабочий</span><span class="booked">Есть записи</span><span class="off">Выходной</span><span class="unknown">Нет данных</span></div>
+  <p id="monthStatus" role="status"></p>
+  <div class="btns"><button class="gray" id="monthClose">Закрыть</button><button id="goToday">Сегодня</button></div>
+</dialog>
+<dialog id="add"><form class="dlg" onsubmit="return false">
+  <p id="addDate"></p><h3 id="addTitle">Новая запись</h3>
+  <div id="quick"></div><label for="svc">Услуга</label><select id="svc"></select>
+  <label>Имя и фамилия</label><input id="nm" autocomplete="off" placeholder="Иванова Мария" maxlength="80">
+  <label>Телефон</label><input id="ph" autocomplete="off" type="tel" placeholder="8 900 123-45-67" maxlength="30">
+  <div class="msg" id="addMsg"></div>
+  <div class="btns"><button type="button" class="gray" id="addCancel">Отмена</button>
+  <button type="button" id="addOk">Записать</button></div>
+</form></dialog>
+
+<dialog id="info"><div class="dlg">
+  <h3 id="infoTitle">Запись</h3>
+  <div id="infoBody"></div>
+  <div id="infoEdit" hidden>
+    <input id="enm" placeholder="Имя" maxlength="80">
+    <input id="eph" placeholder="Телефон" maxlength="30" inputmode="tel">
+    <p id="editMsg" class="msg"></p>
+  </div>
+  <div class="btns" style="margin-bottom:6px">
+  <button type="button" class="gray" id="came">Визит состоялся</button>
+  <button type="button" class="gray" id="noshow">Неявка</button></div>
+  <div class="btns"><button type="button" class="gray" id="infoClose">Закрыть</button>
+  <button type="button" class="gray" id="infoEditBtn">Вписать имя</button>
+  <button type="button" class="red" id="infoDel">Отменить запись</button></div><p id="actionMessage" role="status"></p>
+</div></dialog>
+
+<script>
+/* Планер мастера.
+   Живёт на сайте, а не на сервере бота: адрес сайта в России открывается
+   быстро, а адрес воркера заблокирован. Данные берём через российский шлюз.
+
+   Главное отличие от обычной страницы — работает без сети. При каждой загрузке
+   данные складываются в память телефона, и при следующем открытии сначала
+   рисуется сохранённое, а уже потом подтягивается свежее. Поэтому планер
+   открывается мгновенно и отвечает на вопрос «когда свободно» даже там,
+   где интернета нет. */
+
+/* Два адреса: сначала российский шлюз — он быстрый и не заблокирован,
+   потом прямой адрес сервера как запасной. Так планер работает и до того,
+   как в шлюз добавят новые пути, и если один из адресов вдруг отвалится.
+   Удачный адрес запоминается, чтобы не пробовать оба каждый раз. */
+var HOSTS=['https://d5dlpkp30bicbqp0edul.7qsg961h.apigw.yandexcloud.net',
+           'https://mk-bot.more-krasok-bot.workers.dev'];
+var FROM=480,TO=1200,STEP=30,WAIT=9000,RACE=850;
+var KEY=null,day=null,data=null,pickStart=null,pickId=null,refreshSequence=0;
+
+function hhmm(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function today(){return new Date(Date.now()+5*3600000).toISOString().slice(0,10)}
+function esc(s){return String(s==null?'':s).replace(/[<>&]/g,function(c){return {'<':'&lt;','>':'&gt;','&':'&amp;'}[c]})}
+function shiftDay(d,n){var p=d.split('-');var x=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));
+  x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)}
+
+// ---- память телефона ----
+function save(k,v){try{localStorage.setItem('mk_'+k,JSON.stringify(v))}catch(e){}}
+function load(k){try{var v=localStorage.getItem('mk_'+k);return v?JSON.parse(v):null}catch(e){return null}}
+function drop(k){try{localStorage.removeItem('mk_'+k)}catch(e){}}
+
+/* День из памяти телефона берём только если внутри лежит именно он.
+   Из-за отсутствия этой проверки планер мог показывать один и тот же день
+   на все даты: достаточно, чтобы однажды в память попал чужой ответ. */
+function loadDay(d){
+  var c=load('day_'+d);
+  if(c&&c.day===d&&Array.isArray(c.записи))return applyNames(c);
+  if(c)drop('day_'+d);
+  return null;
+}
+var NONAME=/не загрузилось|вернётся/;
+
+/* Отдельная память имён, по номеру записи. Хранилище имён в Облаке лежит
+   неделями, и ответ без имени затирал то, что уже было показано: мастер
+   видела имя пару секунд, потом «имя вернётся — сбой хранилища».
+   Сюда имя попадает один раз и остаётся, пока запись не отменят.
+   Память отдельная от дней: день мог перезаписаться пустым ответом. */
+function rememberNames(x){
+  if(!x||!x.записи||!x.записи.length)return;
+  var m=load('names')||{},было=JSON.stringify(m),pending=load('pending')||{};
+  x.записи.forEach(function(b){
+    if(!pending[b.id]&&b.имя&&!NONAME.test(b.имя))m[b.id]={н:b.имя,т:b.телефон||'',п:b.пометка||''};
+  });
+  var ids=Object.keys(m);
+  if(ids.length>600)ids.sort(function(a,c){return a-c}).slice(0,ids.length-600).forEach(function(k){delete m[k]});
+  if(JSON.stringify(m)!==было)save('names',m);
+}
+function applyNames(x){
+  if(!x||!x.записи||!x.записи.length)return x;
+  var m=load('names')||{},pending=load('pending')||{};
+  x.записи.forEach(function(b){
+    var p=pending[b.id]||m[b.id];
+    if(p&&(pending[b.id]||!b.имя||NONAME.test(b.имя))){
+      b.имя=p.н;
+      if(pending[b.id]||!b.телефон)b.телефон=p.т||'';
+      if(!b.пометка)b.пометка=p.п||'';
+      b.изПамяти=true;
+    }
+  });
+  return x;
+}
+function saveDay(d,x){
+  if(!x||x.error||x.day!==d||!Array.isArray(x.записи))return;
+  rememberNames(x);
+  x.savedAt=Date.now();
+  save('day_'+d,applyNames(x));
+}
+
+/* Имя, введённое мастером, пока хранилище молчит: держим его в телефоне,
+   чтобы оно было видно, и в очереди — чтобы отправить, когда хранилище
+   поднимется. Иначе запись навсегда осталась бы без имени. */
+function keepName(id,имя,телефон,вОчередь){
+  if(!id||!имя)return;
+  var m=load('names')||{};m[id]={н:имя,т:телефон||'',п:''};save('names',m);
+  var q=load('pending')||{};
+  if(вОчередь)q[id]={н:имя,т:телефон||'',day:day};
+  else delete q[id];
+  save('pending',q);
+}
+
+/* Отправляем накопленные имена, как только сервер сказал, что хранилище ожило. */
+var flushing=false;
+function flushNames(){
+  if(flushing)return;
+  var q=load('pending')||{},ids=Object.keys(q);
+  if(!ids.length)return;
+  flushing=true;
+  var chain=Promise.resolve();
+  ids.slice(0,5).forEach(function(id){
+    chain=chain.then(function(){
+      var current=(load('pending')||{})[id];
+      if(!current||current.н!==q[id].н||current.т!==q[id].т)return;
+      return api('/planer/add?action=name&day='+(q[id].day||day),{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id:+id,name:q[id].н,phone:q[id].т})})
+        .then(function(r){
+          if(r&&r.ok){
+            var cur=load('pending')||{};
+            if(cur[id]&&cur[id].н===q[id].н&&cur[id].т===q[id].т){
+              delete cur[id];save('pending',cur);render();
+            }
+          }
+        }).catch(function(){});
+    });
+  });
+  chain.finally(function(){flushing=false});
+}
+
+document.getElementById('gateOk').onclick=function(){
+  var v=document.getElementById('gateKey').value.trim();
+  var m=v.match(/key=([a-f0-9]{16,})/i);
+  KEY=m?m[1]:v;
+  if(!KEY)return;
+  save('key',KEY);location.reload();
+};
+
+// ---- сеть ----
+/* У запроса есть срок. Без него страница ждала ответа минутами, когда
+   шлюз в Облаке переставал отвечать: соединение не отвергалось, а висело. */
+function one(host,path,opts,ms){
+  var url=host+path+(path.indexOf('?')<0?'?':'&')+'key='+encodeURIComponent(KEY);
+  var o=Object.assign({cache:'no-store',referrerPolicy:'no-referrer'},opts||{});
+  if(window.AbortSignal&&AbortSignal.timeout)o.signal=AbortSignal.timeout(ms||WAIT);
+  return fetch(url,o).then(function(r){
+    if(opts && [400,409].includes(r.status))return r.json();
+    if(!r.ok){
+      var error=new Error('HTTP '+r.status);error.status=r.status;throw error;
+    }
+    return r.json();   // шлюз без нужного пути отдаёт текст — разбор упадёт, и мы уйдём на запасной
+  });
+}
+// Запускаем запасной GET только если основной медленный. POST не дублируем параллельно.
+function get(path){
+  var hosts=HOSTS.slice(),good=load('host');
+  if(hosts.indexOf(good)>0)hosts.reverse();
+  return new Promise(function(resolve,reject){
+    var finished=false,started=0,failed=0,timer;
+    function next(){
+      if(finished||started===hosts.length)return;
+      var h=hosts[started++];
+      one(h,path).then(function(x){
+        if(finished)return;
+        if(!x||x.error||(!x.days&&!Array.isArray(x.записи)))throw new Error('Invalid planner response');
+        finished=true;clearTimeout(timer);save('host',h);resolve(x);
+      }).catch(function(err){
+        if(++failed===hosts.length){clearTimeout(timer);reject(err)}
+        else next();
+      });
+    }
+    timer=setTimeout(next,RACE);next();
+  });
+}
+
+function api(path,opts){
+  var bad=load('bad')||{},now=Date.now(),good=load('host');
+  var order=HOSTS.filter(function(h){return h===good||!(bad[h]&&now-bad[h]<300000)});
+  if(!order.length)order=HOSTS.slice();
+  if(good&&order.indexOf(good)>0)order=[good].concat(order.filter(function(h){return h!==good}));
+  function attempt(i){
+    return one(order[i],path,opts).then(function(r){
+      save('host',order[i]);
+      var b=load('bad')||{};delete b[order[i]];save('bad',b);
+      return r;
+    }).catch(function(e){
+      if(e.status===403)throw e;
+      var b=load('bad')||{};b[order[i]]=Date.now();save('bad',b);
+      // После таймаута добавления сначала сверяем расписание. Повтор может создать дубль.
+      if(path.startsWith('/planer/add?day='))throw e;
+      if(i+1<order.length)return attempt(i+1);
+      throw e;
+    });
+  }
+  return attempt(0);
+}
+function setOffline(on){
+  var banner=document.getElementById('off');
+  banner.classList.toggle('on',on);
+  if(!on)return;
+  var saved=data||cachedDay(day);
+  byId('sync').textContent='Нет связи · изменения недоступны';
+  banner.textContent=saved?'Сохранённая копия'+(saved.savedAt?' от '+new Date(saved.savedAt).toLocaleString('ru-RU'):''):'Нет связи с планером';
+  if(!saved){
+    document.getElementById('cnt').textContent='Нет данных';
+    document.getElementById('grid').innerHTML='<p class="empty">Этот день ещё не загружен.</p>';
+  }
+  var retry=document.createElement('button');
+  retry.textContent='Повторить';retry.onclick=refresh;banner.append(retry);
+}
+
+var suggestedStart=null, filter=null, findSeq=0, syncTimer, lastSynced=0, finding=false, currentServices=null, catalogFresh=false, monthKey='', months={}, inflight={}, generation=0, synced=false, navTimer;
+function byId(id){return document.getElementById(id)}
+function dayUrl(d){return '/planer/data?day='+d+(catalogFresh?'&svc=0':'')}
+function keyOf(d){return d.slice(0,7)}
+function snapshot(d){
+  var k=keyOf(d);
+  if(!Object.prototype.hasOwnProperty.call(months,k))months[k]=load('month_'+k);
+  return months[k];
+}
+function summary(d){
+  if(data&&data.day===d&&(!snapshot(d)||data.savedAt>=snapshot(d).savedAt))return data;
+  var m=snapshot(d),row=m?.days?.[d];
+  if(row&&row.day===d&&Array.isArray(row.записи))return row;
+  var cached=load('day_'+d);
+  return cached?.day===d&&Array.isArray(cached.записи)?cached:null;
+}
+function cachedDay(d){
+  var old=loadDay(d),m=snapshot(d),row=m?.days?.[d];
+  if(!row||row.day!==d||!Array.isArray(row.записи)||old?.savedAt>=m.savedAt)return old;
+  return applyNames({...row,savedAt:m.savedAt,записи:row.записи.map(b=>({...b}))});
+}
+function catalog(d){
+  if(d.услуги?.length){
+    currentServices=d.услуги;save('svc',d.услуги);catalogFresh=true;
+    if(filter)filter=currentServices.find(x=>x.имя===filter.имя)||null;
+  }
+}
+function fetchMonth(k){
+  if(inflight[k])return inflight[k];
+  var version=generation;
+  var task=get(dayUrl(k+'-01')+'&month=1').then(function(m){
+    if(version!==generation||m.month!==k||!m.days)throw new Error('No current snapshot');
+    for(var d of Object.keys(m.days)){
+      if(keyOf(d)!==k||m.days[d].day!==d||!Array.isArray(m.days[d].записи))throw new Error('Invalid day');
+    }
+    catalog(m);delete m.услуги;
+    m.savedAt=Date.now();months[k]=m;save('month_'+k,m);
+    drawStrip();
+    if(byId('month').open&&monthKey===k)drawMonth();
+    return m;
+  }).finally(function(){if(inflight[k]===task)delete inflight[k]});
+  inflight[k]=task;return task;
+}
+function changed(){
+  generation++;refreshSequence++;inflight={};cancelSearch();
+  save('plannerUpdated',{day:day,at:Date.now()});
+  var snap=snapshot(day);
+  if(snap?.days?.[day]){
+    snap.days[day].записи=data.записи.map(b=>({
+      id:b.id,начало:b.начало,конец:b.конец,время:b.время,услуга:b.услуга,пришёл:b.пришёл
+    }));
+    save('month_'+keyOf(day),snap);
+  }
+  saveDay(day,data);render();refresh();
+}
+function updateStatus(text){
+  byId('sync').textContent=text;
+}
+function markFresh(){
+  synced=true;lastSynced=Date.now();setOffline(false);
+  updateStatus('Обновлено в '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
+}
+async function refresh(){
+  clearTimeout(navTimer);
+  var d=day,k=keyOf(d),seq=++refreshSequence;
+  function active(){return day===d&&refreshSequence===seq&&navigator.onLine}
+  if(!KEY||!d)return;
+  if(!navigator.onLine){synced=false;setOffline(true);return}
+  updateStatus('Обновляю…');
+  var fast=false;
+  try{
+    // Когда открыто несколько соседних дат, запрос месяца у них общий.
+    var m=await fetchMonth(k);
+    if(!active())return;
+    if(m.days[d]){
+      data=cachedDay(d);markFresh();render();fast=true;
+      var endKey=keyOf(shiftDay(d,13));
+      if(!navigator.connection?.saveData&&endKey!==k&&d===today()&&!(Date.now()-snapshot(shiftDay(d,13))?.savedAt<300000)){
+        setTimeout(function(){if(day===d&&!document.hidden)fetchMonth(endKey).catch(function(){})},1200);
+      }
+      if(!data.записи.length){flushNames();return}
+      updateStatus('Загружаю контакты…');
+    }
+  }catch(e){if(!active())return}
+  try{
+    var detail=await get(dayUrl(d));
+    if(!active())return;
+    if(detail.day!==d||!Array.isArray(detail.записи))throw new Error('Invalid day');
+    catalog(detail);saveDay(d,detail);
+    data=applyNames(detail);markFresh();render();
+    if(data.записи.some(b=>b.изПамяти))updateStatus('Контакты из памяти телефона');
+    if(detail.хранилище==='ок')flushNames();
+  }catch(e){
+    if(!active())return;
+    if(fast){data.хранилище='недоступно';render();updateStatus('Время обновлено · контакты из памяти телефона');return}
+    synced=false;setOffline(true);
+  }
+}
+function selectDay(d){
+  cancelSearch();
+  clearTimeout(navTimer);refreshSequence++;
+  day=d;data=cachedDay(d);synced=false;setOffline(false);render();
+  updateStatus(data?'Сохранённые данные · обновляю…':'Загружаю расписание…');
+  if(!navigator.onLine){setOffline(true);return}
+  navTimer=setTimeout(refresh,110);
+}
+function drawMonth(){
+  var start=monthKey+'-01',first=new Date(start+'T00:00:00Z');
+  byId('caption').textContent=first.toLocaleDateString('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
+  var html=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(x=>'<span>'+x+'</span>').join('');
+  html+='<span></span>'.repeat((first.getUTCDay()+6)%7);
+  for(var d=start;keyOf(d)===monthKey;d=shiftDay(d,1)){
+    var c=summary(d),n=c?.записи.length||0;
+    var state=!c?'unknown':n?'booked':c.рабочий?'':'off';
+    var label=!c?'нет данных':n?'записей '+n:c.рабочий?'рабочий':'выходной';
+    html+='<button data-d="'+d+'" aria-label="'+Number(d.slice(8))+', '+label+'" class="cal '+state+'"'+
+      (d===day?' aria-current="date"':'')+'>'+Number(d.slice(8))+(n?'<small>'+n+' зап.</small>':'')+'</button>';
+  }
+  byId('dates').innerHTML=html;
+}
+function openMonth(k){
+  cancelSearch();
+  monthKey=k;drawMonth();
+  if(!byId('month').open)byId('month').showModal();
+  var note=byId('monthStatus');
+  note.textContent='Обновляю месяц…';
+  if(!navigator.onLine){note.textContent='Нет сети · сохранённые данные';return}
+  fetchMonth(k).then(function(){
+    if(monthKey===k)note.textContent='Выберите дату, чтобы увидеть день';
+  }).catch(function(){if(monthKey===k)note.textContent='Показаны сохранённые дни. Нажмите дату для проверки.'});
+}
+byId('monthOpen').onclick=()=>openMonth(keyOf(day));
+byId('backMonth').onclick=()=>openMonth(keyOf(shiftDay(monthKey+'-01',-1)));
+byId('forwardMonth').onclick=()=>openMonth(keyOf(shiftDay(monthKey+'-01',31)));
+byId('monthClose').onclick=()=>byId('month').close();
+byId('goToday').onclick=()=>{byId('month').close();selectDay(today())};
+byId('dates').onclick=e=>{
+  var b=e.target.closest('[data-d]');if(!b)return;
+  byId('month').close();selectDay(b.dataset.d);
+};
+byId('reload').onclick=refresh;
+function earliest(){
+  if(day!==today())return day<today()?TO:FROM;
+  var clock=new Date(Date.now()+5*3600000);
+  return Math.max(FROM,Math.ceil((clock.getUTCHours()*60+clock.getUTCMinutes())/STEP)*STEP);
+}
+function freeBlock(from,to){
+  var start=Math.max(earliest(),Math.ceil(from/STEP)*STEP),end=Math.min(to,TO);
+  var duration=filter?.мин||15;
+  if(start+duration>end)return '';
+  var html='<details data-start="'+start+'"><summary><span>'+hhmm(start)+' – '+hhmm(end)+'<small>Свободно</small></span></summary><div class="times">';
+  for(var m=start;m+duration<=end;m+=STEP){
+    html+='<button class="cell" data-min="'+m+'" aria-label="Записать на '+hhmm(m)+'">'+hhmm(m)+'</button>';
+  }
+  return html+'</div></details>';
+}
+function timeline(cached){
+  var html='',at=FROM;
+  for(var b of cached.записи.slice().sort((a,b)=>a.начало-b.начало)){
+    if(cached.рабочий)html+=freeBlock(at,b.начало);
+    var name=b.имя&&!NONAME.test(b.имя)?b.имя:(!cached.хранилище&&navigator.onLine?'Загружаю имя…':'Имя недоступно');
+    html+='<button class="bk" data-id="'+Number(b.id)+'"><strong>'+hhmm(b.начало)+'<small>'+hhmm(b.конец)+'</small></strong>'+
+      '<span><b>'+esc(name)+'</b><small>'+esc(b.услуга)+'</small>'+
+      (b.телефон&&b.телефон!=='не указан'?'<small>'+esc(b.телефон)+'</small>':'')+
+      (b.пометка?'<small>'+esc(b.пометка)+'</small>':'')+
+      (b.пришёл==null?'':'<em>'+(b.пришёл?'Визит состоялся':'Неявка')+'</em>')+'</span><i>›</i></button>';
+    at=Math.max(at,b.конец);
+  }
+  if(cached.рабочий)html+=freeBlock(at,TO);
+  if(filter&&cached.рабочий&&!html.includes('<details'))html+='<p class="empty">На эту услугу свободного времени нет.</p>';
+  return html||'<p class="empty">'+(!cached.рабочий?'Выходной':day<today()?'Записей не было':'Свободного времени не осталось')+'</p>';
+}
+// ---- отрисовка ----
+function drawStrip(){
+  var s=document.getElementById('strip'),html='',d=day<today()||day>shiftDay(today(),13)?shiftDay(day,-3):today();
+  for(var i=0;i<14;i++){
+    var c=summary(d);
+    if(c&&c.day!==d)c=null;
+    var n=c&&c.записи?c.записи.length:0;
+    var cls=(!c?'unknown':n?'booked':c&&c.рабочий===false?'off':'')+(d===day?' on':'');
+    var p=d.split('-');
+    html+='<button class="day '+cls+'" data-d="'+d+'"><b>'+(+p[2])+'</b>'+
+      ['вс','пн','вт','ср','чт','пт','сб'][new Date(Date.UTC(+p[0],+p[1]-1,+p[2])).getUTCDay()]+
+      '<span class="cnt">'+(c?(n?n+' зап':(c.рабочий===false?'вых':'—')):'·')+'</span></button>';
+    d=shiftDay(d,1);
+  }
+  var changed=s.dataset.selected!==day;
+  s.innerHTML=html;
+  s.dataset.selected=day;
+  var on=s.querySelector('.day.on');
+  if(on&&changed)s.scrollLeft=on.offsetLeft-s.offsetLeft-(s.clientWidth-on.offsetWidth)/2;
+}
+
+function render(){
+  var cached=data&&data.day===day?data:cachedDay(day);
+  data=cached;
+  var p=day.split('-');
+  document.getElementById('dt').textContent=cached?cached.подпись:(+p[2])+'.'+p[1];
+  document.getElementById('cnt').textContent=cached?(cached.записи.length?'Записей: '+cached.записи.length:'записей нет'):'загружаю…';
+  /* Когда хранилище имён молчит (так было 11 октября из-за аварии в Яндекс
+     Облаке), мастер видела записи без имён и не понимала, чьи они. Пишем
+     прямо, что случилось и где взять имя. */
+  var warn=document.getElementById('pdwarn');
+  if(!warn){warn=document.createElement('p');warn.id='pdwarn';
+    warn.style.cssText='margin:8px 12px;padding:10px 12px;border-radius:12px;background:#fef3c7;color:#92400e;font-size:13px;line-height:1.35';
+    var g0=document.getElementById('grid');g0.parentNode.insertBefore(warn,g0);}
+  var noName=cached&&cached.записи&&cached.записи.some(function(b){return NONAME.test(b.имя||'')});
+  var pendingNames=load('pending')||{};
+  if(cached?.записи.some(b=>pendingNames[b.id])){
+    warn.textContent='Изменения контактов пока только на телефоне. Повторю отправку при обновлении.';
+    warn.hidden=false;
+  }else if(noName){
+    warn.textContent='Часть имён недоступна. Откройте запись, чтобы уточнить имя и телефон.';
+    warn.hidden=false;
+  }else{warn.hidden=true}
+  var wd=document.getElementById('wd');
+  if(cached){wd.textContent=cached.рабочий?'рабочий день':'выходной';wd.className='badge '+(cached.рабочий?'w':'o')}
+  else wd.textContent='';
+  var svcList=currentServices||load('svc')||(cached&&cached.услуги);
+  var sel=document.getElementById('svc');
+  if(svcList&&sel.dataset.catalog!==JSON.stringify(svcList)){
+    // услуги сгруппированы по категориям — в прайсе их 43, плоским списком не найти
+    var groups={},order=[];
+    svcList.forEach(function(x){var g=x.группа||'Услуги';if(!groups[g]){groups[g]=[];order.push(g)}groups[g].push(x)});
+    sel.innerHTML=order.map(function(g){
+      return '<optgroup label="'+g+'">'+groups[g].map(function(x){
+        return '<option value="'+x.имя+'">'+x.имя+' · '+x.мин+' мин</option>'}).join('')+'</optgroup>';
+    }).join('');
+    sel.dataset.catalog=JSON.stringify(svcList);
+    var picker=byId('filterSvc');
+    picker.innerHTML='<option value="">Все свободные окна</option>'+sel.innerHTML;
+    picker.value=filter?.имя||'';
+  }
+  drawStrip();
+  var g=document.getElementById('grid');
+  if(!cached){
+    g.innerHTML='<p class="empty">Загружаю…</p>';
+    if(!navigator.onLine)setOffline(true);
+    return;
+  }
+  if(!navigator.onLine)setOffline(true);
+  var opened=g.querySelector('details[open]')?.dataset.start;
+  var keep=opened&&g.dataset.day===day;
+  g.dataset.day=day;
+  var html=timeline(cached);
+  if(g._timeline!==html||!g.querySelector('details,.bk')){
+    g.innerHTML=html;g._timeline=html;
+    if(suggestedStart!==null){
+      var suggestion=g.querySelector('.cell[data-min="'+suggestedStart+'"]');
+      if(suggestion)suggestion.classList.add('hit');
+      else{cancelSearch();byId('result').textContent='Расписание изменилось. Повторите поиск.'}
+    }
+    if(keep){
+      var group=g.querySelector('details[data-start="'+opened+'"]');if(group)group.open=true;
+    }
+  }
+}
+
+byId('now').onclick=()=>selectDay(today());
+byId('prev').onclick=()=>selectDay(shiftDay(day,-1));
+byId('next').onclick=()=>selectDay(shiftDay(day,1));
+byId('strip').onclick=e=>{var b=e.target.closest('[data-d]');if(b)selectDay(b.dataset.d)};
+document.getElementById('grid').addEventListener('click',function(e){
+  var free=e.target.closest('.cell');
+  if(free){
+    cancelSearch();
+    if(!navigator.onLine||!synced||Date.now()-lastSynced>45000){
+      updateStatus('Перед записью нужно обновить день');
+      if(navigator.onLine){
+        var requested=day,start=free.dataset.min;
+        refresh().then(function(){
+          if(!synced||requested!==day||document.querySelector('dialog[open]'))return;
+          var button=byId('grid').querySelector('.cell[data-min="'+start+'"]');
+          if(button&&Date.now()-lastSynced<45000)button.click();else updateStatus('Это время уже занято. Выберите другое.');
+        });
+      }
+      return;
+    }
+    pickStart=+free.dataset.min;
+    if(pickStart<earliest()){render();return}
+    byId('addDate').textContent=data.подпись;
+    document.getElementById('addTitle').textContent='Запись на '+hhmm(pickStart);
+    document.getElementById('addMsg').className='msg';
+    var select=document.getElementById('svc');
+    var available=(currentServices||load('svc')||data.услуги||[]).filter(function(s){
+      var end=pickStart+s.мин;
+      return end<=TO&&!data.записи.some(b=>pickStart<b.конец&&b.начало<end);
+    });
+    var choices=new Set(available.map(s=>s.имя));
+    for(var option of select.options)option.disabled=!choices.has(option.value);
+    if(filter&&choices.has(filter.имя))select.value=filter.имя;
+    if(!choices.has(select.value))select.value=available.length?available[0].имя:'';
+    document.getElementById('addOk').disabled=!available.length;
+    var quick=document.getElementById('quick');
+    quick.replaceChildren();
+    // Самые частые услуги по выгрузке. Частоты по времени дня дали ту же точность.
+    for(var name of ['Маникюр с покрытием гель-лак','Стрижка женская','Окрашивание / тонирование в один тон до 45 см']){
+      if(!choices.has(name))continue;
+      var shortcut=document.createElement('button');
+      shortcut.type='button';shortcut.textContent=name;
+      shortcut.onclick=function(){select.value=this.textContent;select.onchange();document.getElementById('nm').focus()};
+      quick.append(shortcut);
+    }
+    select.onchange=function(){
+      var service=available.find(s=>s.имя===select.value);
+      document.getElementById('addTitle').textContent=service
+        ? hhmm(pickStart)+' – '+hhmm(pickStart+service.мин)+' · '+(service.цена==null?'по запросу':service.цена+' ₽')
+        : 'Нет подходящей услуги для этого времени';
+    };
+    select.onchange();
+    document.getElementById('add').showModal();return}
+  var bk=e.target.closest('.bk');
+  if(bk&&data){cancelSearch();var b=data.записи.find(function(x){return x.id==bk.dataset.id});if(!b)return;
+    pickId=b.id;
+    document.getElementById('actionMessage').textContent='';
+    byId('infoTitle').textContent=b.имя&&!NONAME.test(b.имя)?b.имя:'Без имени';
+    var number=String(b.телефон||'').replace(/[^+0-9]/g,'');
+    byId('infoBody').innerHTML='<p>'+esc(data.подпись)+' · '+esc(b.время)+'<br>'+esc(b.услуга)+'</p>'+
+      (number?'<a href="tel:'+number+'">Позвонить · '+esc(b.телефон)+'</a>':'')+
+      (b.пометка?'<p style="margin-top:8px;color:#51647b">'+esc(b.пометка)+'</p>':'');
+    document.getElementById('came').style.background=b.пришёл===true?'#dcfce7':'';
+    document.getElementById('noshow').style.background=b.пришёл===false?'#fee2e2':'';
+    var eb=document.getElementById('infoEditBtn');eb.textContent='Имя и телефон';
+    document.getElementById('infoEdit').hidden=true;
+    document.getElementById('editMsg').textContent='';
+    document.getElementById('enm').value=/загрузилось|вернётся/.test(b.имя)?'':(b.имя||'');
+    byId('eph').value=number?b.телефон:'';
+    document.getElementById('info').showModal()}
+});
+byId('addCancel').onclick=function(){byId('add').close()};
+byId('add').onclose=function(){byId('nm').value='';byId('ph').value=''};
+document.getElementById('infoClose').onclick=function(){document.getElementById('info').close()};
+
+/* Отметка явки. Нужна ради одной цифры, которой сейчас нет нигде: сколько
+   клиентов не доходит. Отмена и неявка — разное: отменённое время мастер
+   успевает занять, а неявка — это потерянный час. */
+function changeBooking(action,body){
+  if(!navigator.onLine||!synced){byId('actionMessage').textContent='Обновите день, чтобы изменить запись';return}
+  var dialog=document.getElementById('info');
+  var message=document.getElementById('actionMessage');
+  var buttons=dialog.querySelectorAll('button');
+  buttons.forEach(b=>b.disabled=true);
+  message.textContent='Сохраняю…';
+  dialog.oncancel=e=>e.preventDefault();
+  api((action==='visit'?'/planer/add?action=visit&day=':'/planer/cancel?day=')+day,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)}).then(function(result){
+      if(!result||!result.ok)throw new Error();
+      if(action==='cancel'){
+        data.записи=data.записи.filter(b=>b.id!==body.id);
+        for(var k of ['names','pending']){var m=load(k)||{};delete m[body.id];save(k,m)}
+      }
+      else {
+        var row=data.записи.find(b=>b.id===body.id);
+        if(row)row.пришёл=body.пришёл;
+      }
+      dialog.close();changed();
+    }).catch(function(){message.textContent='Сохранение не подтверждено. Обновите день для проверки.'})
+    .finally(function(){buttons.forEach(b=>b.disabled=false);dialog.oncancel=null});
+}
+function отметить(пришёл){changeBooking('visit',{id:pickId,пришёл:пришёл})}
+document.getElementById('came').onclick=function(){отметить(true)};
+document.getElementById('noshow').onclick=function(){отметить(false)};
+
+/* Имя можно вписать и позже: если во время сбоя хранилища запись
+   создалась без имени, мастер открывает её и дописывает. */
+document.getElementById('infoEditBtn').onclick=function(){
+  var box=document.getElementById('infoEdit');
+  if(box.hidden){box.hidden=false;this.textContent='Сохранить имя';document.getElementById('enm').focus();return}
+  var dialog=byId('info'),msg=byId('editMsg');
+  var body={id:pickId,name:byId('enm').value.trim(),phone:byId('eph').value.trim()};
+  msg.className='msg err';
+  if(!body.name){msg.textContent='Введите имя';return}
+  if(!navigator.onLine||!synced){msg.textContent='Для изменения контактов обновите день при подключении к сети.';return}
+  if(flushing&&load('pending')?.[body.id]){msg.textContent='Синхронизация имени. Повторите чуть позже.';return}
+  var lock=dialog.querySelectorAll('button,input');
+  lock.forEach(b=>b.disabled=true);dialog.oncancel=e=>e.preventDefault();
+  msg.className='msg ok';msg.textContent='Сохраняю…';
+  api('/planer/add?action=name&day='+day,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .catch(()=>null).then(function(r){
+      if(r&&!r.ok){msg.className='msg err';msg.textContent=r.error||'Проверьте данные';return}
+      var row=data.записи.find(b=>b.id===body.id);
+      if(!row){msg.className='msg err';msg.textContent='Запись не найдена';return}
+      row.имя=body.name;row.телефон=body.phone||row.телефон;
+      keepName(body.id,row.имя,row.телефон,!r);
+      dialog.close();changed();
+    }).finally(()=>{lock.forEach(b=>b.disabled=false);dialog.oncancel=null});
+};
+
+document.getElementById('addOk').onclick=function(){
+  var body={start:pickStart,service:document.getElementById('svc').value,
+    name:document.getElementById('nm').value.trim(),phone:document.getElementById('ph').value.trim()};
+  var ok=document.getElementById('addOk');
+  var chosen=(currentServices||load('svc')||[]).find(x=>x.имя===body.service);
+  if(!chosen||pickStart<earliest()||!data?.рабочий||data.day!==day||
+      pickStart+chosen.мин>TO||data.записи.some(b=>pickStart<b.конец&&b.начало<pickStart+chosen.мин)){
+    byId('addMsg').className='msg err';byId('addMsg').textContent='Время недоступно. Обновите день и выберите другое окно.';return;
+  }
+  if(!synced||!navigator.onLine){
+    byId('addMsg').className='msg err';byId('addMsg').textContent='Нет связи. Проверьте день после подключения.';return;
+  }
+  ok.disabled=true;ok.textContent='Сохраняю…';
+  var dialog=document.getElementById('add');
+  dialog.oncancel=e=>e.preventDefault();
+  document.getElementById('addCancel').disabled=true;
+  api('/planer/add?day='+day,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(r){
+      ok.disabled=false;
+      if(r&&r.ok&&r.id){
+        var service=(currentServices||load('svc')||data.услуги||[]).find(x=>x.имя===body.service);
+        if(service&&!data.записи.some(b=>b.id===r.id)){
+          data.записи.push({id:r.id,начало:body.start,конец:body.start+service.мин,услуга:body.service,
+            время:hhmm(body.start)+'–'+hhmm(body.start+service.мин),имя:body.name||'Без имени',телефон:body.phone});
+        }
+        /* Сервер отвечает «безИмени», когда запись создана, а хранилище имён
+           недоступно. Имя при этом не теряем: держим его в телефоне и в
+           очереди на отправку, а мастеру говорим, что оно уйдёт само. */
+        keepName(r.id,body.name,body.phone,!!r.безИмени);
+        if(r.безИмени){ok.disabled=true;var w=document.getElementById('addMsg');w.className='msg ok';
+          w.textContent='Время занято. Контакты пока сохранены на телефоне. Повторю отправку при синхронизации.';
+          document.getElementById('nm').value='';document.getElementById('ph').value='';changed();return}
+        document.getElementById('add').close();
+        document.getElementById('nm').value='';document.getElementById('ph').value='';changed()}
+      else{var m=document.getElementById('addMsg');m.className='msg err';
+        m.textContent=(r&&r.error)||'Не получилось'}
+    })
+    .catch(function(){ok.disabled=false;var m=document.getElementById('addMsg');m.className='msg err';
+      m.textContent='Ответ не получен. Закройте форму и проверьте расписание перед повтором.';ok.disabled=true;refresh()})
+    .finally(function(){ok.textContent='Записать';dialog.oncancel=null;document.getElementById('addCancel').disabled=false});
+};
+document.getElementById('infoDel').onclick=function(){
+  if(confirm('Отменить запись и освободить время?'))changeBooking('cancel',{id:pickId});
+};
+
+// Для звонка клиента подбираем первое подходящее начало с шагом сетки.
+function firstFit(row,minutes,earliestStart){
+  if(!row.рабочий||!Number.isFinite(minutes)||minutes<=0)return null;
+  var start=Math.max(FROM,Math.ceil(earliestStart/STEP)*STEP);
+  for(var b of row.записи.slice().sort((x,y)=>x.начало-y.начало)){
+    if(start+minutes<=b.начало)break;
+    start=Math.max(start,Math.ceil(b.конец/STEP)*STEP);
+  }
+  return start+minutes<=TO?start:null;
+}
+function cancelSearch(){
+  suggestedStart=null;
+  var hit=byId('grid').querySelector('.cell.hit');if(hit)hit.classList.remove('hit');
+  findSeq++;finding=false;
+  byId('nearest').disabled=false;
+  byId('result').textContent='';
+}
+function setFilter(name){
+  cancelSearch();
+  filter=(currentServices||load('svc')||[]).find(x=>x.имя===name)||null;
+  byId('filterSvc').value=filter?.имя||'';
+  byId('clearFilter').hidden=byId('nearest').hidden=!filter;
+  render();
+}
+byId('filterSvc').onchange=e=>setFilter(e.target.value);
+byId('clearFilter').onclick=()=>setFilter('');
+byId('nearest').onclick=async function(){
+  if(!filter||finding)return;
+  var run=++findSeq,minutes=filter.мин,first=today(),result=byId('result');
+  if(!navigator.onLine){result.textContent='Для поиска нужна сеть. Сохранённые дни можно посмотреть в календаре.';return}
+  this.disabled=finding=true;
+  result.textContent='Проверяю ближайшие 30 дней…';
+  try{
+    var m;
+    for(var i=0;i<30;i++){
+      var d=shiftDay(first,i);
+      if(!m||m.month!==keyOf(d))m=await fetchMonth(keyOf(d));
+      if(run!==findSeq)return;
+      if(!m.days[d])throw new Error('unknown');
+      var t=new Date(Date.now()+5*3600000);
+      var min=first===d?t.getUTCHours()*60+t.getUTCMinutes():FROM;
+      var fit=firstFit(m.days[d],minutes,min);
+      if(fit===null)continue;
+      selectDay(d);
+      markFresh();
+      var cell=byId('grid').querySelector('.cell[data-min="'+fit+'"]');
+      if(!cell){result.textContent='Время изменилось. Повторите поиск.';return}
+      suggestedStart=fit;cell.closest('details').open=true;cell.classList.add('hit');
+      result.textContent=m.days[d].подпись+' · '+hhmm(fit)+' – '+hhmm(fit+minutes);
+      var top=document.querySelector('.top').getBoundingClientRect().bottom;
+      if(cell.getBoundingClientRect().bottom>window.innerHeight-24||cell.getBoundingClientRect().top<top)
+        cell.scrollIntoView({block:'center'});
+      return;
+    }
+    result.textContent='В ближайшие 30 дней подходящих окон нет.';
+  }catch(e){if(run===findSeq)result.textContent='Не удалось проверить все дни. Повторите поиск.'}
+  finally{if(run===findSeq){this.disabled=finding=false}}
+};
+function syncWhenReady(){
+  clearTimeout(syncTimer);
+  if(!KEY||!day||document.hidden||!navigator.onLine)return;
+  if(finding||document.querySelector('dialog[open]')){syncTimer=setTimeout(syncWhenReady,4000);return}
+  refresh();
+}
+window.addEventListener('storage',function(e){
+  if(!KEY||!day||!e.key)return;
+  if(e.key==='mk_plannerUpdated'||e.key==='mk_day_'+day){
+    // Не зацикливаем обмен: другие вкладки тоже сохраняют ответ на GET.
+    if(e.key==='mk_day_'+day){
+      var copy=loadDay(day);
+      if(!copy||copy.savedAt<=data?.savedAt||document.querySelector('dialog[open]'))return;
+      if(JSON.stringify(data?.записи)===JSON.stringify(copy.записи)&&copy.рабочий===data?.рабочий)return;
+      data=copy;render();
+    }
+    clearTimeout(syncTimer);syncTimer=setTimeout(syncWhenReady,300);
+  }
+});
+window.addEventListener('online',syncWhenReady);
+window.addEventListener('offline',function(){refreshSequence++;cancelSearch();synced=false;setOffline(true)});
+document.addEventListener('visibilitychange',function(){
+  if(!document.hidden)syncWhenReady();
+});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+// ---- ключ доступа ----
+(function(){
+  var q=new URLSearchParams(location.hash.slice(1)).get('key')||new URLSearchParams(location.search).get('key');
+  if(q&&/^[a-f0-9]{16,}$/i.test(q)){KEY=q;save('key',q);history.replaceState(null,'',location.pathname);}
+  else KEY=load('key');
+  if(!KEY){document.getElementById('gate').hidden=false;return}
+  document.getElementById('app').hidden=false;
+  selectDay(today());
+  setInterval(function(){
+    if(!document.hidden&&navigator.onLine&&!finding&&!document.querySelector('dialog[open]')&&Date.now()-lastSynced>45000)
+      refresh();
+  },60000);
+})();
+</script>
+</body>
+</html>

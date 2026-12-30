@@ -1,0 +1,16 @@
+{
+  "name": "Планер 2 — Море красок",
+  "short_name": "Планер 2",
+  "description": "Записи мастера: просмотр сохранённых дней без интернета, запись при подключении",
+  "start_url": "planer-v2.html",
+  "scope": "planer-v2.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f5fa",
+  "theme_color": "#f2f5fa",
+  "lang": "ru",
+  "icons": [
+    { "src": "images/logo.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any" },
+    { "src": "images/logo.jpg", "sizes": "192x192", "type": "image/jpeg", "purpose": "any" }
+  ]
+}

@@ -724,9 +724,9 @@ async function upcomingText(env) {
   const now = nowEkb();
   const r = await env.DB.prepare(
     'SELECT id, day, start_min, end_min, service FROM bookings ' +
-      "WHERE day >= ? AND status != 'cancelled' ORDER BY day, start_min LIMIT 20",
+      "WHERE (day > ? OR (day = ? AND end_min > ?)) AND status != 'cancelled' ORDER BY day, start_min LIMIT 20",
   )
-    .bind(now.day)
+    .bind(now.day, now.day, now.min)
     .all();
   if (!r.results.length) return 'Записей пока нет.';
   // имена и телефоны лежат в России — подтягиваем их отдельным обращением
@@ -823,8 +823,40 @@ async function cancelBooking(env, id) {
 
 /* Постоянные кнопки под полем ввода: мастеру не нужно помнить команды
 и что-то печатать — всё делается нажатиями. */
+function plannerLinks(key) {
+  return [
+    [{ text: 'Открыть планер', url: SITE + '/planer.html?key=' + key }],
+    [{ text: 'Планер 2 · найти окно', url: SITE + '/planer-v2.html#key=' + key }],
+  ];
+}
+const PLAN_HELP = 'Обе версии показывают одни и те же записи. В Планере 2 выберите услугу, чтобы найти ближайшее окно.' +
+  NL + 'Ссылки только для вас. Без сети видны сохранённые дни.';
+
+async function masterDay(env, tomorrow) {
+  const d = new Date(Date.now() + EKB * 60000 + (tomorrow ? 86400000 : 0)).toISOString().slice(0,10);
+  const day = await dayData(env, d, false);
+  const text = [(tomorrow ? 'Завтра' : 'Сегодня') + ' · ' + day.подпись];
+  if (!day.рабочий) text.push('Выходной');
+  if (!day.записи.length && day.рабочий) text.push('Записей пока нет');
+  for (const b of day.записи) {
+    const phone = b.телефон && b.телефон !== 'не указан' ? ' · ' + b.телефон : '';
+    text.push(b.время + '  ' + b.имя + NL + b.услуга + phone);
+  }
+  if (day.рабочий) {
+    let from = tomorrow ? WORK_FROM : Math.max(WORK_FROM, Math.ceil(nowEkb().min / STEP) * STEP);
+    const gaps = [];
+    for (const b of [...day.записи, {начало:WORK_TO,конец:WORK_TO}]) {
+      if (from + 15 <= b.начало) gaps.push(hhmm(from) + '–' + hhmm(b.начало));
+      from = Math.max(from, Math.ceil(b.конец / STEP) * STEP);
+    }
+    text.push(gaps.length ? 'Свободно · ' + gaps.join(', ') : 'Свободного времени не осталось');
+  }
+  return text.join(NL + NL);
+}
+
 const MENU_TG = {
   keyboard: [
+    [{ text: 'Сегодня' }, { text: 'Завтра' }],
     [{ text: '✍️ Записать клиента' }, { text: '📋 Мои записи' }],
     [{ text: '📅 График' }],
     [{ text: '📖 Планер дня' }, { text: '📱 Календарь на телефон' }],
@@ -833,6 +865,7 @@ const MENU_TG = {
   is_persistent: true,
 };
 const MENU_MAX = [
+  [{ text: 'Сегодня', data: 'menu:today' }, { text: 'Завтра', data: 'menu:tomorrow' }],
   [{ text: '📖 Планер и запись', data: 'menu:planer' }],
   [{ text: '📋 Ближайшие записи', data: 'menu:zapisi' }, { text: 'График', data: 'menu:grafik' }],
   [{ text: 'Календарь на телефон', data: 'menu:cal' }],
@@ -1168,7 +1201,7 @@ async function clientStart(env, chat) {
     text:
       'Море красок' +
       NL +
-      'Екатеринбург, Уралмаш, ул. 40-летия Октября, 15, кв. 24' +
+      'Екатеринбург, ул. 40-летия Октября, 15, кв. 24' +
       NL +
       NL +
       'Записаться можно прямо здесь — выберите услугу:',
@@ -1209,14 +1242,31 @@ function maxServiceButtons() {
   return categoryRows('cg:');
 }
 
+// Старые кнопки из чата не должны выбрать время для другой даты или услуги.
+async function selectClientTime(env, st, payload) {
+  const [,raw,day,index] = payload.split(':');
+  const start = Number(raw);
+  if (!st.day || !DURATION[st.service] || day !== st.day || SERVICE_NAMES[index] !== st.service)
+    return {error:'Эта кнопка из предыдущего выбора. Выберите услугу заново.'};
+  const {slots=[]} = await freeSlots(env, day, st.service);
+  const slot = slots.find(x=>x.min===start);
+  if (!slot) return clientTimeView(st, slots);
+  st.start=start;
+  st.name=null;
+  st.awaitPhone=false;
+  return {slot};
+}
+
 function clientTimeView(st, slots) {
   const rows = [];
-  for (let i = 0; i < slots.length; i += 3) {
-    rows.push(slots.slice(i, i + 3).map(slot => ({
-      text: slot.start, data: 'ct:' + slot.min,
+  for (let i = 0; i < slots.length; i += 2) {
+    rows.push(slots.slice(i, i + 2).map(slot => ({
+      text: slot.start + '–' + slot.end,
+      data: 'ct:' + slot.min + ':' + st.day + ':' + SERVICE_NAMES.indexOf(st.service),
     })));
   }
-  rows.push([{ text: '← Другой день', data: 'cm:' + st.day.slice(0, 7) }]);
+  rows.push([{ text: '← Другой день', data: 'cm:' + st.day.slice(0, 7) },
+    {text:'Другая услуга',data:'cb:svc'}]);
   const text = st.service + ' · ' + priceText(PRICE[st.service]) + NL +
     ruDay(st.day) + ' · ' + durText(DURATION[st.service]) + NL + NL +
     (slots.length ? 'Выберите время начала' : 'Свободных окон уже нет. Выберите другой день.');
@@ -1226,7 +1276,7 @@ function clientTimeView(st, slots) {
 async function handleMaxClient(env, update) {
   if (update.update_type === 'bot_started' && update.chat_id) {
     await setCstate(env, 'max:' + update.chat_id, {});
-    await maxcSend(env, update.chat_id, 'Море красок · Уралмаш' + NL + 'Выберите категорию', maxServiceButtons());
+    await maxcSend(env, update.chat_id, 'Море красок' + NL + 'Выберите категорию', maxServiceButtons());
     return;
   }
   const type = update.update_type || '';
@@ -1246,7 +1296,7 @@ async function handleMaxClient(env, update) {
     }
     if (st.start && st.awaitPhone) {
       const digits = (text.match(/\d/g) || []).length;
-      if (digits < 10) {
+      if (digits < 10 || digits > 15) {
         await maxcSend(env, chat, 'Не похоже на номер. Напишите телефон, например: 8 900 123-45-67');
         return;
       }
@@ -1281,7 +1331,8 @@ async function handleMaxClient(env, update) {
       st.name = text.slice(0, 80) || 'Клиент';
       st.awaitPhone = true;
       await setCstate(env, 'max:' + chat, st);
-      await maxcSend(env, chat, 'Теперь напишите номер телефона.');
+      await maxcSend(env, chat, 'Теперь напишите номер телефона.',
+        [[{text:'← Изменить время', data:'cd:' + st.day},{text:'Другая услуга',data:'cb:svc'}]]);
       return;
     }
 
@@ -1290,7 +1341,7 @@ async function handleMaxClient(env, update) {
       env,
       chat,
       'Море красок' + NL +
-        'Екатеринбург, Уралмаш, ул. 40-летия Октября, 15, кв. 24' + NL + NL +
+        'Екатеринбург, ул. 40-летия Октября, 15, кв. 24' + NL + NL +
         'Записаться можно прямо здесь — выберите услугу:',
       maxServiceButtons(),
     );
@@ -1301,6 +1352,7 @@ async function handleMaxClient(env, update) {
     const cbk = update.callback;
     const chat = update.message && update.message.recipient && update.message.recipient.chat_id;
     const data = cbk.payload || '';
+    if (!chat) return;
     const st = await cstate(env, 'max:' + chat);
 
     const answer = async function (text, rows) {
@@ -1364,15 +1416,13 @@ async function handleMaxClient(env, update) {
     }
 
     if (data.startsWith('ct:')) {
-      st.start = parseInt(data.slice(3), 10);
-      st.name = null;
-      st.awaitPhone = false;
+      const choice = await selectClientTime(env, st, data);
+      if (choice.error) { await answer(choice.error,maxServiceButtons()); return; }
+      if (!choice.slot) { await answer('Это время уже недоступно.' + NL + choice.text,choice.rows); return; }
       await setCstate(env, 'max:' + chat, st);
-      await answer(
-        '💅 ' + st.service + NL + '📅 ' + ruDay(st.day) + NL + '🕐 ' + hhmm(st.start) + NL + NL +
-          'Как вас зовут? Напишите имя одним сообщением.',
-      );
-      return;
+      await answer(st.service + ' · ' + priceText(PRICE[st.service]) + NL + ruDay(st.day) +
+        ' · ' + choice.slot.start + '–' + choice.slot.end + NL + NL + 'Как вас зовут? Напишите имя одним сообщением.',
+        [[{text:'← Изменить время', data:'cd:' + st.day},{text:'Другая услуга',data:'cb:svc'}]]);
     }
   }
 }
@@ -1515,24 +1565,22 @@ async function handleClientBot(env, update) {
     }
 
     if (data.startsWith('ct:')) {
-      st.start = parseInt(data.slice(3), 10);
-      await setCstate(env, chat, st);
       await tgc(env, 'answerCallbackQuery', { callback_query_id: cb.id });
+      const choice = await selectClientTime(env, st, data);
+      if (choice.error || !choice.slot) {
+        await tgc(env, 'editMessageText', {
+          chat_id:chat, message_id:cb.message.message_id,
+          text:choice.error || 'Это время уже недоступно.' + NL + choice.text,
+          reply_markup:{inline_keyboard:choice.error ? clientServiceButtons() : asTg(choice.rows)},
+        });
+        return;
+      }
+      await setCstate(env, chat, st);
       await tgc(env, 'editMessageText', {
-        chat_id: chat,
-        message_id: cb.message.message_id,
-        text:
-          '💅 ' +
-          st.service +
-          NL +
-          '📅 ' +
-          ruDay(st.day) +
-          NL +
-          '🕐 ' +
-          hhmm(st.start) +
-          NL +
-          NL +
-          'Остался последний шаг — телефон, чтобы мастер могла с вами связаться.',
+        chat_id:chat, message_id:cb.message.message_id,
+        text:st.service + ' · ' + priceText(PRICE[st.service]) + NL + ruDay(st.day) +
+          ' · ' + choice.slot.start + '–' + choice.slot.end,
+        reply_markup:{inline_keyboard:asTg([[{text:'← Изменить время',data:'cd:' + st.day},{text:'Другая услуга',data:'cb:svc'}]])},
       });
       await tgc(env, 'sendMessage', {
         chat_id: chat,
@@ -1923,7 +1971,7 @@ async function handleTelegram(env, update) {
   const cb = update.callback_query;
   const from = (msg && msg.from) || (cb && cb.from);
   const chatId = (msg && msg.chat && msg.chat.id) || (cb && cb.message.chat.id);
-  if (!from || !chatId) return;
+  if (!from || !chatId || String(from.id) !== String(chatId)) return;
 
   if (String(from.id) !== String(env.TG_ADMIN_ID)) {
     if (msg) {
@@ -1941,6 +1989,11 @@ async function handleTelegram(env, update) {
     const raw = msg.text.trim();
     const cmd = raw.toLowerCase().split('@')[0];
 
+    if (['сегодня','завтра','/today','/tomorrow'].includes(cmd)) {
+      const [text] = await Promise.all([masterDay(env, cmd === 'завтра' || cmd === '/tomorrow'),clearState(env)]);
+      await tg(env, 'sendMessage', {chat_id:chatId, text, reply_markup:MENU_TG});
+      return;
+    }
     // ---- нажатия кнопок меню ----
     if (raw === '✍️ Записать клиента') {
       await setState(env, { step: 'day' });
@@ -1953,10 +2006,12 @@ async function handleTelegram(env, update) {
       return;
     }
     if (raw === '📋 Мои записи') {
+      await clearState(env);
       await tg(env, 'sendMessage', { chat_id: chatId, text: await upcomingText(env), reply_markup: MENU_TG });
       return;
     }
     if (raw === '📅 График') {
+      await clearState(env);
       await tgShowMonth(env, chatId, null, await loadSchedule(env), now.getUTCFullYear(), now.getUTCMonth());
       return;
     }
@@ -1964,13 +2019,11 @@ async function handleTelegram(env, update) {
       await tg(env, 'sendMessage', { chat_id: chatId, text: await notesText(env), reply_markup: MENU_TG });
       return;
     }
-    if (raw === '📖 Планер дня') {
-      const k = await planerKey(env);
+    if (raw === '📖 Планер дня' || cmd === '/planer' || cmd === 'планер') {
+      const [key] = await Promise.all([planerKey(env), clearState(env)]);
       await tg(env, 'sendMessage', {
-        chat_id: chatId,
-        text: 'Месяц — все даты. Выберите свободное окно, чтобы добавить клиента. Откройте запись, чтобы позвонить.' +
-          NL + 'Без сети видны сохранённые данные. Ссылку никому не передавайте.',
-        reply_markup: { inline_keyboard: [[{ text: 'Открыть планер', url: SITE + '/planer.html?key=' + k }]] },
+        chat_id: chatId, text: PLAN_HELP,
+        reply_markup: { inline_keyboard: plannerLinks(key) },
       });
       return;
     }
@@ -2220,15 +2273,13 @@ async function handleMax(env, update) {
     const text = ((m.body && m.body.text) || '').trim().toLowerCase();
     if (!chatId) return;
 
-    /* Кто здесь мастер. В МАКСе нет постоянного идентификатора чата, который
-можно прописать заранее, поэтому первого написавшего запоминаем как мастера.
-Дальше сверяемся именно с запомненным чатом: в первой версии этой сверки
-не было, и со второго сообщения мастер становился «посторонним». */
+    // Доступ только к уже привязанному чату либо к настроенному администратору.
     const known = await getSetting(env, 'max_chat');
     const byId = env.MAX_ADMIN_ID && String(userId) === String(env.MAX_ADMIN_ID);
-    if (!known) {
+    if (m.recipient?.chat_type === 'chat' || m.recipient?.chat_type === 'channel') return;
+    if (!known && byId) {
       await setSetting(env, 'max_chat', chatId);
-    } else if (!byId && String(known) !== String(chatId)) {
+    } else if (!byId && (!known || String(known) !== String(chatId))) {
       await maxSend(
         env,
         chatId,
@@ -2241,6 +2292,11 @@ async function handleMax(env, update) {
       await clearState(env, 'max');
       await maxSend(env, chatId, 'Море красок · Расписание' + NL +
         'Выберите дату в планере. В разделе «График» можно отметить выходные.', MENU_MAX);
+    } else if (text === 'планер' || text === '/planer') {
+      const [key] = await Promise.all([planerKey(env),clearState(env, 'max')]);
+      await maxSend(env,chatId,PLAN_HELP,plannerLinks(key));
+    } else if (['сегодня','завтра','/today','/tomorrow'].includes(text)) {
+      await maxSend(env,chatId,await masterDay(env, text === 'завтра' || text === '/tomorrow'),MENU_MAX);
     } else if (text === '/grafik' || text === 'график') {
       const t = new Date(Date.now() + EKB * 60000);
       const sc = await loadSchedule(env);
@@ -2282,6 +2338,7 @@ async function handleMax(env, update) {
     const chatId = update.message && update.message.recipient && update.message.recipient.chat_id;
     const owner = await getSetting(env, 'max_chat');
     const admin = env.MAX_ADMIN_ID && String(cbk.user?.user_id) === String(env.MAX_ADMIN_ID);
+    if (['chat','channel'].includes(update.message?.recipient?.chat_type)) return;
     if (!chatId || (!admin && (!owner || String(owner) !== String(chatId)))) return;
     const data = cbk.payload || '';
 
@@ -2386,14 +2443,15 @@ async function handleMax(env, update) {
     if (data.startsWith('menu:')) {
       const what = data.slice(5);
       let out = '';
-      if (what === 'zapisi') {
+      if (what === 'today' || what === 'tomorrow') {
+        [out] = await Promise.all([masterDay(env, what === 'tomorrow'),clearState(env,'max')]);
+      } else if (what === 'zapisi') {
         out = await upcomingText(env);
       } else if (what === 'zametki') {
         out = await notesText(env);
       } else if (what === 'planer') {
-        const k = await planerKey(env);
-        await step('Выберите дату, затем свободное время. Без сети видны сохранённые дни.' +
-          NL + 'Ссылку никому не передавайте.', [[{text:'Открыть планер', url:SITE + '/planer.html?key=' + k}]]);
+        const [key] = await Promise.all([planerKey(env),clearState(env, 'max')]);
+        await step(PLAN_HELP, plannerLinks(key));
         return;
       } else if (what === 'cal') {
         const k = await calendarKey(env);

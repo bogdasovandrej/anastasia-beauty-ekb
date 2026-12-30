@@ -77,7 +77,7 @@ test('two customer bots show fitting dates and time, state is separate',async()=
   await tap('cs:0');assert.ok(calls.at(-1).body.message.text.includes('Февраль'));
   await tap('cd:2028-02-29');
   const slots=calls.at(-1).body.message.attachments[0].payload.buttons.flat();
-  assert.ok(slots.some(b=>b.payload==='ct:600'));assert.ok(!slots.some(b=>b.payload==='ct:540'));
+  assert.ok(slots.some(b=>b.payload==='ct:600:2028-02-29:0'));assert.ok(!slots.some(b=>b.payload.startsWith('ct:540:')));
   await c.handleClientBot(env,{callback_query:{data:'cs:1',id:'y',message:{chat:{id:2},message_id:4}}});
   assert.notEqual((await c.cstate(env,2)).service,(await c.cstate(env,'max:2')).service);
 });
@@ -94,13 +94,13 @@ test('phone calendar preserves Cyrillic and spans midnight UTC correctly',()=>{
   assert.equal(folded.replaceAll('\r\n ',''),line);
   assert.equal(c.icsTime('2028-02-29',480),'20280229T030000Z');
 });
-function phone(){
+function phone(source=planner){
   const storage=new Map(),elements={};
   const node=()=>({dataset:{},addEventListener(){},classList:{toggle(){}},querySelector(){return null}});
   const document={getElementById:id=>elements[id]??=node(),addEventListener(){}};
-  const c={document,window:{addEventListener(){}},navigator:{onLine:true},location:{search:''},URLSearchParams,setTimeout,clearTimeout,
+  const c={document,window:{addEventListener(){}},navigator:{onLine:true},location:{search:'',hash:''},URLSearchParams,setTimeout,clearTimeout,
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}};
-  vm.runInNewContext(planner,c);
+  vm.runInNewContext(source,c);
   return c;
 }
 test('wrong cached day rejected, name survives an outage, escaped markup, no overlapping free slot',()=>{
@@ -120,4 +120,81 @@ test('late response for yesterday cannot overwrite the selected day',async()=>{
   const second=c.refresh();
   resolve({month:b.slice(0,7),days:{[a]:{day:a,записи:[]},[b]:{day:b,записи:[]}}});
   await Promise.all([first,second]);assert.equal(c.data.day,b);assert.equal(c.synced,true);
+});
+
+const second = readFileSync(new URL('../planer-v2.html',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0];
+
+test('planner 2: every duration has only starts fitting in the day and avoiding other visits',()=>{
+  const c=phone(second);c.day='2099-12-01';
+  const services=JSON.parse(readFileSync(new URL('../prices.json',import.meta.url))).categories.flatMap(x=>x.services);
+  const day={рабочий:true,записи:[{начало:810,конец:900},{начало:540,конец:555},{начало:1050,конец:1080}]};
+  for(const service of services){
+    c.filter={мин:service.m};
+    const starts=Array.from(c.timeline(day).matchAll(/data-min="(\d+)"/g),x=>+x[1]);
+    const expected=[];
+    for(let i=480;i+service.m<=1200;i+=30)
+      if(!day.записи.some(b=>i<b.конец&&i+service.m>b.начало))expected.push(i);
+    assert.deepEqual(starts,expected,service.n);
+    for(const now of [480,541,690,1051,1170,1200])
+      assert.equal(c.firstFit(day,service.m,now),expected.find(n=>n>=now)??null,service.n);
+  }
+  assert.equal(c.firstFit({...day,рабочий:false},30,480),null);
+  assert.doesNotMatch(c.timeline({...day,рабочий:false}),/data-min/);
+});
+test('planner 2 shares the saved day and pending contacts with the existing planner',()=>{
+  const old=phone(),next=phone(second);
+  next.localStorage=old.localStorage;
+  const day='2099-11-02';old.day=next.day=day;
+  old.saveDay(day,{day,рабочий:true,записи:[{id:44,имя:'Тест'}]});
+  assert.equal(next.cachedDay(day).записи[0].имя,'Тест');
+  next.keepName(44,'Новое имя','',true);
+  assert.equal(old.loadDay(day).записи[0].имя,'Новое имя');
+  next.months['2099-11']={savedAt:Date.now()+1,days:{[day]:{day,рабочий:true,записи:[]}}};
+  assert.equal(next.cachedDay(day).записи.length,0);
+});
+test('planner 2 discards delayed responses and never marks an unseen day as empty offline',async()=>{
+  const c=phone(second),a='2099-12-01',b='2099-12-02';
+  c.KEY='test';c.day=a;c.render=()=>{};c.drawStrip=()=>{};
+  let resolve;c.get=()=>new Promise(r=>resolve=r);
+  const first=c.refresh();c.day=b;const next=c.refresh();
+  resolve({month:b.slice(0,7),days:{[a]:{day:a,записи:[{id:4}]},[b]:{day:b,записи:[]}}});
+  await Promise.all([first,next]);assert.equal(c.data.day,b);assert.equal(c.synced,true);
+  assert.equal(c.cachedDay('2099-12-03'),null);
+});
+test('planner 2 does not resubmit a booking after uncertain delivery',async()=>{
+  const c=phone(second);let calls=0;
+  c.one=async()=>{calls++;throw Error('timeout')};
+  await assert.rejects(c.api('/planer/add?day=2028-02-29',{method:'POST'}));
+  assert.equal(calls,1);
+});
+test('customer button checks time, service and day before requesting a phone',async()=>{
+  const {context:c,env}=setup();
+  let state={service:'Стрижка женская',day:'2028-02-29'};
+  for(const key of ['ct:600:2028-02-28:0','ct:600:2028-02-29:1','ct:600','ct:540:2028-02-29:0']){
+    assert.ok(!(await c.selectClientTime(env,state,key)).slot);
+    assert.equal(state.start,undefined);
+  }
+  const picked=await c.selectClientTime(env,state,'ct:600:2028-02-29:0');
+  assert.equal(picked.slot.start,'10:00');assert.equal(picked.slot.end,'10:30');
+});
+test('both master bots show two planner links, private day summary and free windows',async()=>{
+  const {context:c,calls,env}=setup();
+  const tap=payload=>c.handleMax(env,{update_type:'message_callback',callback:{payload,callback_id:'x'},message:{recipient:{chat_id:2}}});
+  await tap('menu:planer');
+  assert.match(calls.at(-1).body.attachments[0].payload.buttons[1][0].url,/planer-v2\.html#key=/);
+  await tap('menu:tomorrow');
+  assert.match(calls.at(-1).body.text,/09:00–09:15/);assert.match(calls.at(-1).body.text,/10:00–20:00/);
+  const send=(text,chat=2)=>c.handleTelegram(env,{message:{chat:{id:chat},from:{id:2},text}});
+  await send('📖 Планер дня');assert.equal(calls.at(-1).body.reply_markup.inline_keyboard.length,2);
+  await send('Завтра');assert.match(calls.at(-1).body.text,/Свободно/);
+  const before=calls.length;await send('📖 Планер дня',-1);assert.equal(calls.length,before);
+});
+test('MAX and Telegram time selection keeps the same price and duration',async()=>{
+  const {context:c,calls,env}=setup();
+  const tg=data=>c.handleClientBot(env,{callback_query:{data,id:'y',message:{chat:{id:2},message_id:4}}});
+  const max=payload=>c.handleMaxClient(env,{update_type:'message_callback',callback:{payload,callback_id:'x'},message:{recipient:{chat_id:2}}});
+  for(const payload of ['cs:0','cd:2028-02-29','ct:600:2028-02-29:0']){await tg(payload);await max(payload)}
+  assert.equal((await c.cstate(env,2)).start,600);assert.equal((await c.cstate(env,'max:2')).start,600);
+  assert.match(calls.at(-1).body.message.text,/10:00–10:30/);
+  assert.ok(calls.some(x=>x.body.text?.includes('10:00–10:30')&&x.body.text.includes('600')));
 });
