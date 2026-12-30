@@ -3,7 +3,7 @@
    Саму страницу и оформление держим в кэше и отдаём сразу, а обновление
    подтягиваем в фоне. Запросы к серверу через кэш не идут — их данные
    планер сам складывает в память телефона. */
-var CACHE = 'mk-planer-v5';
+var CACHE = 'mk-planer-v7';
 var FILES = ['planer.html', 'manifest.webmanifest', 'images/logo.jpg', 'favicon.svg'];
 
 self.addEventListener('install', function (e) {
@@ -14,7 +14,7 @@ self.addEventListener('install', function (e) {
 
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) {
+    return Promise.all(keys.filter(function (k) { return k.startsWith("mk-planer-") && k !== CACHE; }).map(function (k) {
       return caches.delete(k);
     }));
   }).then(function () { return self.clients.claim(); }));
@@ -29,28 +29,20 @@ self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   if (url.origin !== location.origin) return;   // данные с сервера не кэшируем
 
-  var isPage = e.request.mode === 'navigate' || /\.html$/.test(url.pathname);
-  if (isPage) {
-    e.respondWith(
-      fetch(e.request).then(function (r) {
-        if (r && r.ok) caches.open(CACHE).then(function (c) { c.put(e.request, r.clone()); });
-        return r;
-      }).catch(function () {
-        return caches.match(e.request).then(function (hit) {
-          return hit || caches.match('planer.html');
-        });
-      }),
-    );
+  const page = new URL('planer.html', self.registration.scope);
+  if (url.pathname === page.pathname) {
+    // Ключ из ссылки никогда не попадает в Cache Storage.
+    const update = fetch(page.href, {cache:'no-cache'}).then(async response => {
+      if (!response.ok) throw new Error('Planner unavailable');
+      const cache = await caches.open(CACHE);
+      await cache.put(page.href, response.clone());
+      return response;
+    });
+    e.waitUntil(update.then(() => {}, () => {}));
+    e.respondWith(caches.match(page.href).then(hit => hit || update));
     return;
   }
-
-  e.respondWith(
-    caches.match(e.request).then(function (hit) {
-      var live = fetch(e.request).then(function (r) {
-        if (r && r.ok) caches.open(CACHE).then(function (c) { c.put(e.request, r.clone()); });
-        return r;
-      }).catch(function () { return hit; });
-      return hit || live;   // есть в кэше — отдаём сразу, обновляем следом
-    }),
-  );
+  if (FILES.some(path => new URL(path, self.registration.scope).href === url.href)) {
+    e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
+  }
 });

@@ -146,7 +146,7 @@ function monthText(sched, y, m) {
     (off.length ? off.join(', ') : 'пока нет') +
     '\nРабочих дней: ' +
     (days - off.length) +
-    '\n\nНажмите на число, чтобы переключить его.\nВыходные помечены точками: ·5·'
+    '\n\nНажмите дату, чтобы поменять день. × — выходной.\nПн   Вт   Ср   Чт   Пт   Сб   Вс'
   );
 }
 
@@ -158,8 +158,8 @@ function calendarButtons(sched, y, m) {
   const isOpen = Object.prototype.hasOwnProperty.call(sched.off, key);
   const rows = monthGrid(y, m).map(function (week) {
     return week.map(function (d) {
-      if (!d) return { text: ' ', data: 'x' };
-      return { text: off.has(d) ? '·' + d + '·' : String(d), data: 'd:' + key + ':' + d };
+      if (!d) return { text: '·', data: 'x' };
+      return { text: off.has(d) ? '×' + d : String(d), data: 'd:' + key + ':' + d };
     });
   });
   const prev = m === 0 ? ym(y - 1, 11) : ym(y, m - 1);
@@ -518,7 +518,7 @@ async function createBooking(env, body, ctx) {
   const day = cleanField(body.day, 10);
   const start = parseInt(body.start, 10);
 
-  if (cleanField(body.website, 50)) return { ok: true }; // ловушка для ботов
+  if (cleanField(body.website, 50)) return { ok: false, error: 'Обновите страницу и повторите запись' };
   if (!name || !phone) return { ok: false, error: 'Укажите имя и телефон' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, error: 'Выберите день' };
   const dur = DURATION[service];
@@ -562,7 +562,7 @@ async function createBooking(env, body, ctx) {
       'new',
       new Date().toISOString(),
       body.clientChat ? String(body.clientChat) : null,
-      body.clientKind || null,
+      body.clientKind || (body.silent ? 'master' : 'site'),
       day,
       start + dur,
       start,
@@ -647,7 +647,7 @@ function icsForBooking(b) {
     'DTSTAMP:' + stamp,
     'DTSTART:' + icsTime(b.day, b.start),
     'DTEND:' + icsTime(b.day, b.end),
-    'SUMMARY:' + icsEscape(b.service + ' — ' + b.name),
+    'SUMMARY:' + icsEscape(b.name + ' — ' + b.service),
     'DESCRIPTION:' + icsEscape(b.phone),
     'LOCATION:' + icsEscape('ул. 40-летия Октября, 15, кв. 24, Екатеринбург'),
     'BEGIN:VALARM',
@@ -832,33 +832,27 @@ const MENU_TG = {
   resize_keyboard: true,
   is_persistent: true,
 };
-/* В МАКСе оставлено только то, что там надёжно работает.
-   Его сервер отвечает на нажатие 1,2–1,5 секунды против 150 мс у Telegram,
-   и многошаговые действия — выбор дня, услуги, времени — не доживали
-   до конца: мастер видела кнопки, которые «не нажимаются». Поэтому запись
-   клиента и правка графика живут в Telegram и планере, а здесь остаются
-   просмотр записей и ссылки — то, что укладывается в одно нажатие. */
 const MENU_MAX = [
-  [{ text: '📋 Мои записи', data: 'menu:zapisi' }],
-  [{ text: '📖 Планер дня', data: 'menu:planer' }],
-  [{ text: '📱 Календарь на телефон', data: 'menu:cal' }],
+  [{ text: '📖 Планер и запись', data: 'menu:planer' }],
+  [{ text: '📋 Ближайшие записи', data: 'menu:zapisi' }, { text: 'График', data: 'menu:grafik' }],
+  [{ text: 'Календарь на телефон', data: 'menu:cal' }],
 ];
 
 /* Состояние пошаговой записи. Мастер тычет день → услугу → время,
 между нажатиями надо помнить, что уже выбрано. */
-async function getState(env) {
-  const raw = await getSetting(env, 'state');
+async function getState(env, channel = 'tg') {
+  const raw = await getSetting(env, 'state:' + channel);
   try {
     return raw ? JSON.parse(raw) : {};
   } catch (e) {
     return {};
   }
 }
-async function setState(env, st) {
-  await setSetting(env, 'state', JSON.stringify(st));
+async function setState(env, st, channel = 'tg') {
+  await setSetting(env, 'state:' + channel, JSON.stringify(st));
 }
-async function clearState(env) {
-  await setSetting(env, 'state', '{}');
+async function clearState(env, channel = 'tg') {
+  await setSetting(env, 'state:' + channel, '{}');
 }
 
 /* Календарь для выбора дня записи: выходные не нажимаются,
@@ -870,7 +864,7 @@ function bookDayButtons(sched, y, m) {
   const now = nowEkb();
   const rows = monthGrid(y, m).map(function (week) {
     return week.map(function (d) {
-      if (!d) return { text: ' ', data: 'x' };
+      if (!d) return { text: '·', data: 'x' };
       const day = key + '-' + String(d).padStart(2, '0');
       if (!open || off.has(d) || day < now.day) return { text: '·', data: 'x' };
       return { text: String(d), data: 'bd:' + day };
@@ -991,11 +985,23 @@ function icsEscape(s) {
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
-    .replace(/\n/g, '\\n');
+    .replace(/\r\n?|\n/g, '\\n');
+}
+
+// В iCalendar длина ограничена в байтах. Не разрываем кириллицу и эмодзи.
+function foldCalendarLine(line) {
+  let size = 0, out = '';
+  for (const ch of line) {
+    const cp = ch.codePointAt(0);
+    const n = cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+    if (size + n > 75) { out += '\r\n '; size = 1; }
+    out += ch;
+    size += n;
+  }
+  return out;
 }
 
 async function calendarIcs(env) {
-  const now = nowEkb();
   const from = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
   const r = await env.DB.prepare(
     'SELECT id, day, start_min, end_min, service FROM bookings ' +
@@ -1027,12 +1033,12 @@ async function calendarIcs(env) {
     lines.push('DTSTAMP:' + stamp);
     lines.push('DTSTART:' + icsTime(b.day, b.start_min));
     lines.push('DTEND:' + icsTime(b.day, b.end_min));
-    lines.push('SUMMARY:' + icsEscape(b.service + ' — ' + b.name));
+    lines.push('SUMMARY:' + icsEscape(b.name + ' — ' + b.service));
     lines.push('DESCRIPTION:' + icsEscape(b.phone + (b.note ? '\n' + b.note : '')));
     lines.push('END:VEVENT');
   }
   lines.push('END:VCALENDAR');
-  return lines.join('\r\n');
+  return lines.map(foldCalendarLine).join('\r\n') + '\r\n';
 }
 
 // ---------- бот для клиентов ----------
@@ -1112,7 +1118,7 @@ async function clientMonth(env, service, want) {
   let key = want && months.indexOf(want) !== -1 ? want : months[0];
   let days = await daysOf(key);
   if (!want) {
-    for (let i = months.indexOf(key) + 1; !days.length && i < months.length && i < 4; i++) {
+    for (let i = months.indexOf(key) + 1; !days.length && i < months.length; i++) {
       key = months[i];
       days = await daysOf(key);
     }
@@ -1135,9 +1141,14 @@ function clientMonthView(service, res) {
       ? 'Выберите день:'
       : 'В этом месяце свободного времени под эту услугу нет' +
         (res.next ? ' — посмотрите следующий.' : '. Позвоните: ' + PHONE));
-  const rows = res.days.map(function (d) {
-    return [{ text: ruDay(d.day), data: 'cd:' + d.day }];
-  });
+  const rows = [];
+  const weekdays = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+  for (let i = 0; i < res.days.length; i += 3) {
+    rows.push(res.days.slice(i, i + 3).map(({ day }) => ({
+      text: weekdays[new Date(day).getUTCDay()] + ', ' + Number(day.slice(-2)),
+      data: 'cd:' + day,
+    })));
+  }
   const nav = [];
   if (res.prev) nav.push({ text: '← ' + MONTHS[+res.prev.slice(5) - 1], data: 'cm:' + res.prev });
   if (res.next) nav.push({ text: MONTHS[+res.next.slice(5) - 1] + ' →', data: 'cm:' + res.next });
@@ -1155,7 +1166,7 @@ async function clientStart(env, chat) {
   await tgc(env, 'sendMessage', {
     chat_id: chat,
     text:
-      'Студия красоты «Море красок»' +
+      'Море красок' +
       NL +
       'Екатеринбург, Уралмаш, ул. 40-летия Октября, 15, кв. 24' +
       NL +
@@ -1184,7 +1195,7 @@ async function maxc(env, path, payload, query) {
   try {
     return JSON.parse(text);
   } catch (e) {
-    return { raw: text };
+    return { raw: text, status: r.status };
   }
 }
 
@@ -1198,7 +1209,26 @@ function maxServiceButtons() {
   return categoryRows('cg:');
 }
 
+function clientTimeView(st, slots) {
+  const rows = [];
+  for (let i = 0; i < slots.length; i += 3) {
+    rows.push(slots.slice(i, i + 3).map(slot => ({
+      text: slot.start, data: 'ct:' + slot.min,
+    })));
+  }
+  rows.push([{ text: '← Другой день', data: 'cm:' + st.day.slice(0, 7) }]);
+  const text = st.service + ' · ' + priceText(PRICE[st.service]) + NL +
+    ruDay(st.day) + ' · ' + durText(DURATION[st.service]) + NL + NL +
+    (slots.length ? 'Выберите время начала' : 'Свободных окон уже нет. Выберите другой день.');
+  return { text, rows };
+}
+
 async function handleMaxClient(env, update) {
+  if (update.update_type === 'bot_started' && update.chat_id) {
+    await setCstate(env, 'max:' + update.chat_id, {});
+    await maxcSend(env, update.chat_id, 'Море красок · Уралмаш' + NL + 'Выберите категорию', maxServiceButtons());
+    return;
+  }
   const type = update.update_type || '';
 
   if (type === 'message_created' && update.message) {
@@ -1207,8 +1237,13 @@ async function handleMaxClient(env, update) {
     const text = ((m.body && m.body.text) || '').trim();
     if (!chat) return;
 
-    const st = await cstate(env, chat);
+    const st = await cstate(env, 'max:' + chat);
     // ждём телефон — значит человек уже выбрал услугу, день и время
+    if (text.toLowerCase() === '/start') {
+      await setCstate(env, 'max:' + chat, {});
+      await maxcSend(env, chat, 'Выберите категорию', maxServiceButtons());
+      return;
+    }
     if (st.start && st.awaitPhone) {
       const digits = (text.match(/\d/g) || []).length;
       if (digits < 10) {
@@ -1224,7 +1259,7 @@ async function handleMaxClient(env, update) {
         clientChat: chat,
         clientKind: 'max',
       });
-      await setCstate(env, chat, {});
+      await setCstate(env, 'max:' + chat, {});
       await maxcSend(
         env,
         chat,
@@ -1234,8 +1269,9 @@ async function handleMaxClient(env, update) {
             '🕐 ' + res.start + ' — ' + res.end + NL +
             '💅 ' + st.service + NL + NL +
             'Адрес: ул. 40-летия Октября, 15, кв. 24' + NL +
-            'Напомним за сутки. Если планы изменятся — позвоните: ' + PHONE
-          : '❌ ' + res.error,
+            'Если планы изменятся — позвоните: ' + PHONE
+          : res.error + NL + 'Выберите категорию заново.',
+        res.ok ? undefined : maxServiceButtons(),
       );
       return;
     }
@@ -1244,16 +1280,16 @@ async function handleMaxClient(env, update) {
     if (st.start && !st.name) {
       st.name = text.slice(0, 80) || 'Клиент';
       st.awaitPhone = true;
-      await setCstate(env, chat, st);
+      await setCstate(env, 'max:' + chat, st);
       await maxcSend(env, chat, 'Теперь напишите номер телефона.');
       return;
     }
 
-    await setCstate(env, chat, {});
+    await setCstate(env, 'max:' + chat, {});
     await maxcSend(
       env,
       chat,
-      'Студия красоты «Море красок»' + NL +
+      'Море красок' + NL +
         'Екатеринбург, Уралмаш, ул. 40-летия Октября, 15, кв. 24' + NL + NL +
         'Записаться можно прямо здесь — выберите услугу:',
       maxServiceButtons(),
@@ -1265,7 +1301,7 @@ async function handleMaxClient(env, update) {
     const cbk = update.callback;
     const chat = update.message && update.message.recipient && update.message.recipient.chat_id;
     const data = cbk.payload || '';
-    const st = await cstate(env, chat);
+    const st = await cstate(env, 'max:' + chat);
 
     const answer = async function (text, rows) {
       const r = await maxc(
@@ -1273,12 +1309,12 @@ async function handleMaxClient(env, update) {
         '/answers',
         { message: { text: text, attachments: rows ? maxKeyboard(rows) : [] } },
         '?callback_id=' + encodeURIComponent(cbk.callback_id),
-      );
-      if (r && r.code && chat) await maxcSend(env, chat, text, rows);
+      ).catch(() => null);
+      if ((!r || r.code || r.success === false || r.status >= 400) && chat) await maxcSend(env, chat, text, rows);
     };
 
     if (data === 'cb:svc') {
-      await setCstate(env, chat, {});
+      await setCstate(env, 'max:' + chat, {});
       await answer('Выберите категорию:', maxServiceButtons());
       return;
     }
@@ -1286,37 +1322,44 @@ async function handleMaxClient(env, update) {
     // категория → услуги в ней
     if (data.startsWith('cg:')) {
       const k = parseInt(data.slice(3), 10);
+      await setCstate(env, 'max:' + chat, {});
       await answer(CATALOG[k].name + ':', serviceRows(k, 'cs:', 'cb:svc'));
       return;
     }
     if (data.startsWith('cs:') || data.startsWith('cm:')) {
+      st.start = null;
+      st.day = null;
+      st.name = null;
+      st.awaitPhone = false;
       if (data.startsWith('cs:')) st.service = SERVICE_NAMES[parseInt(data.slice(3), 10)];
       if (!st.service) {
         await answer('Выберите категорию:', maxServiceButtons());
         return;
       }
-      const res = await clientMonth(env, st.service, data.startsWith('cm:') ? data.slice(3) : null);
-      await setCstate(env, chat, st);
+      const [res] = await Promise.all([
+        clientMonth(env, st.service, data.startsWith('cm:') ? data.slice(3) : null),
+        setCstate(env, 'max:' + chat, st),
+      ]);
       const v = clientMonthView(st.service, res);
       await answer(v.text, v.rows);
       return;
     }
 
+    if ((data.startsWith('cd:') || data.startsWith('ct:')) &&
+        (!DURATION[st.service] || (data.startsWith('ct:') && !st.day))) {
+      await answer('Выберите категорию заново', maxServiceButtons());
+      return;
+    }
     if (data.startsWith('cd:')) {
       st.day = data.slice(3);
-      await setCstate(env, chat, st);
-      const f = await freeSlots(env, st.day, st.service);
-      const rows = [];
-      const list = f.slots || [];
-      for (let i = 0; i < list.length; i += 3) {
-        rows.push(
-          list.slice(i, i + 3).map(function (s) {
-            return { text: s.start, data: 'ct:' + s.min };
-          }),
-        );
-      }
-      rows.push([{ text: '← Другой день', data: 'cm:' + st.day.slice(0, 7) }]);
-      await answer('💅 ' + st.service + NL + '📅 ' + ruDay(st.day) + NL + NL + 'Выберите время:', rows);
+      st.start = null;
+      st.awaitPhone = false;
+      st.name = null;
+      const [availability] = await Promise.all([
+        freeSlots(env, st.day, st.service), setCstate(env, 'max:' + chat, st),
+      ]);
+      const view = clientTimeView(st, availability.slots || []);
+      await answer(view.text, view.rows);
       return;
     }
 
@@ -1324,7 +1367,7 @@ async function handleMaxClient(env, update) {
       st.start = parseInt(data.slice(3), 10);
       st.name = null;
       st.awaitPhone = false;
-      await setCstate(env, chat, st);
+      await setCstate(env, 'max:' + chat, st);
       await answer(
         '💅 ' + st.service + NL + '📅 ' + ruDay(st.day) + NL + '🕐 ' + hhmm(st.start) + NL + NL +
           'Как вас зовут? Напишите имя одним сообщением.',
@@ -1343,7 +1386,7 @@ async function handleClientBot(env, update) {
   if (msg && msg.contact && msg.contact.phone_number) {
     // человек нажал «поделиться контактом» — это последний шаг
     const st = await cstate(env, chat);
-    if (!st.start) return;
+    if (!st.start) return clientStart(env, chat);
     const name = [msg.contact.first_name, msg.contact.last_name].filter(Boolean).join(' ') || 'Клиент';
     const res = await createBooking(env, {
       name: name,
@@ -1375,12 +1418,12 @@ async function handleClientBot(env, update) {
           NL +
           'Адрес: ул. 40-летия Октября, 15, кв. 24' +
           NL +
-          'Напомню накануне. Если планы изменятся — позвоните: ' +
+          'Если планы изменятся — позвоните: ' +
           PHONE
         : '❌ ' + res.error,
       reply_markup: { remove_keyboard: true },
     });
-    if (res.ok) await clientStart(env, chat);
+    if (!res.ok) await clientStart(env, chat);
     return;
   }
 
@@ -1396,6 +1439,7 @@ async function handleClientBot(env, update) {
     // категория → услуги в ней
     if (data.startsWith('cg:')) {
       const k = parseInt(data.slice(3), 10);
+      await setCstate(env, chat, {});
       await tgc(env, 'answerCallbackQuery', { callback_query_id: cb.id });
       await tgc(env, 'editMessageText', {
         chat_id: chat,
@@ -1406,6 +1450,10 @@ async function handleClientBot(env, update) {
       return;
     }
     if (data.startsWith('cs:') || data.startsWith('cm:')) {
+      st.start = null;
+      st.day = null;
+      st.name = null;
+      st.awaitPhone = false;
       if (data.startsWith('cs:')) st.service = SERVICE_NAMES[parseInt(data.slice(3), 10)];
       await tgc(env, 'answerCallbackQuery', { callback_query_id: cb.id });
       if (!st.service) {
@@ -1417,8 +1465,10 @@ async function handleClientBot(env, update) {
         });
         return;
       }
-      await setCstate(env, chat, st);
-      const res = await clientMonth(env, st.service, data.startsWith('cm:') ? data.slice(3) : null);
+      const [res] = await Promise.all([
+        clientMonth(env, st.service, data.startsWith('cm:') ? data.slice(3) : null),
+        setCstate(env, chat, st),
+      ]);
       const v = clientMonthView(st.service, res);
       await tgc(env, 'editMessageText', {
         chat_id: chat,
@@ -1430,6 +1480,7 @@ async function handleClientBot(env, update) {
     }
 
     if (data === 'cb:svc') {
+      await setCstate(env, chat, {});
       await tgc(env, 'answerCallbackQuery', { callback_query_id: cb.id });
       await tgc(env, 'editMessageText', {
         chat_id: chat,
@@ -1440,26 +1491,25 @@ async function handleClientBot(env, update) {
       return;
     }
 
+    if ((data.startsWith('cd:') || data.startsWith('ct:')) &&
+        (!DURATION[st.service] || (data.startsWith('ct:') && !st.day))) {
+      await tgc(env, 'answerCallbackQuery', { callback_query_id: cb.id });
+      await clientStart(env, chat);
+      return;
+    }
     if (data.startsWith('cd:')) {
       st.day = data.slice(3);
-      await setCstate(env, chat, st);
-      const f = await freeSlots(env, st.day, st.service);
-      const rows = [];
-      const list = f.slots || [];
-      for (let i = 0; i < list.length; i += 3) {
-        rows.push(
-          list.slice(i, i + 3).map(function (s) {
-            return { text: s.start, callback_data: 'ct:' + s.min };
-          }),
-        );
-      }
-      rows.push([{ text: '← Другой день', callback_data: 'cm:' + st.day.slice(0, 7) }]);
+      st.start = null;
+      st.awaitPhone = false;
+      st.name = null;
       await tgc(env, 'answerCallbackQuery', { callback_query_id: cb.id });
+      const [availability] = await Promise.all([
+        freeSlots(env, st.day, st.service), setCstate(env, chat, st),
+      ]);
+      const view = clientTimeView(st, availability.slots || []);
       await tgc(env, 'editMessageText', {
-        chat_id: chat,
-        message_id: cb.message.message_id,
-        text: '💅 ' + st.service + NL + '📅 ' + ruDay(st.day) + NL + NL + 'Выберите время:',
-        reply_markup: { inline_keyboard: rows },
+        chat_id: chat, message_id: cb.message.message_id, text: view.text,
+        reply_markup: { inline_keyboard: asTg(view.rows) },
       });
       return;
     }
@@ -1609,42 +1659,53 @@ async function planerKey(env) {
   return k;
 }
 
-/* svc=0 — не класть в ответ прайс. Планер запрашивает дни на две недели
-   вперёд, и список из 43 услуг в каждом дне — это почти весь объём ответа,
-   хотя он один и тот же. По умолчанию прайс остаётся: его ждут старые
-   версии страницы, сохранённые в телефоне. */
-async function dayData(env, day, withServices) {
-  const r = await env.DB.prepare(
-    'SELECT id, start_min, end_min, service, attended FROM bookings ' +
-      "WHERE day = ? AND status != 'cancelled' ORDER BY start_min",
-  )
-    .bind(day)
-    .all();
-  const rows = await withPersonal(env, r.results);
+function plannerServices(withServices) {
+  return withServices ? SERVICE_NAMES.map((n, i) => ({
+    имя: n, мин: DURATION[n], цена: PRICE[n], группа: CATALOG[SERVICE_CAT[i]].name,
+  })) : [];
+}
+
+function plannerRow(b) {
   return {
-    day: day,
-    подпись: ruDay(day),
-    рабочий: await isWorkingDay(env, day),
-    хранилище: pdDown() ? 'недоступно' : 'ок',
-    услуги:
-      withServices === false
-        ? []
-        : SERVICE_NAMES.map(function (n, i) {
-            return { имя: n, мин: DURATION[n], цена: PRICE[n], группа: CATALOG[SERVICE_CAT[i]].name };
-          }),
-    записи: rows.map(function (b) {
-      return {
-        id: b.id,
-        начало: b.start_min,
-        конец: b.end_min,
-        время: hhmm(b.start_min) + '–' + hhmm(b.end_min),
-        услуга: b.service,
-        пришёл: b.attended === null || b.attended === undefined ? null : !!b.attended,
-        имя: b.name,
-        телефон: b.phone,
-        пометка: b.note || '',
-      };
-    }),
+    id: b.id, начало: b.start_min, конец: b.end_min,
+    время: hhmm(b.start_min) + '–' + hhmm(b.end_min),
+    услуга: b.service, пришёл: b.attended == null ? null : !!b.attended,
+  };
+}
+
+// Один снимок на весь месяц, без запроса имён, телефонов или заметок.
+async function monthData(env, day, withServices) {
+  const month = day.slice(0, 7);
+  const [open, off, visits] = await env.DB.batch([
+    env.DB.prepare('SELECT ym FROM open_months WHERE ym = ?').bind(month),
+    env.DB.prepare('SELECT day FROM off_days WHERE ym = ?').bind(month),
+    env.DB.prepare('SELECT id, day, start_min, end_min, service, attended FROM bookings ' +
+      "WHERE day BETWEEN ? AND ? AND status != 'cancelled' ORDER BY day, start_min")
+      .bind(month + '-01', month + '-31'),
+  ]);
+  const days = {};
+  const closed = new Set(off.results.map(r => +r.day));
+  const last = new Date(Date.UTC(+month.slice(0,4), +month.slice(5), 0)).getUTCDate();
+  for (let i = 1; i <= last; i++) {
+    const d = month + '-' + String(i).padStart(2, '0');
+    days[d] = { day: d, подпись: ruDay(d), рабочий: !!open.results.length && !closed.has(i), записи: [] };
+  }
+  for (const b of visits.results) if (days[b.day]) days[b.day].записи.push(plannerRow(b));
+  return { month, days, услуги: plannerServices(withServices) };
+}
+
+async function dayData(env, day, withServices) {
+  const [rows, working] = await Promise.all([
+    env.DB.prepare('SELECT id, start_min, end_min, service, attended FROM bookings ' +
+      "WHERE day = ? AND status != 'cancelled' ORDER BY start_min")
+      .bind(day).all().then(r => r.results.length ? withPersonal(env, r.results) : []),
+    isWorkingDay(env, day),
+  ]);
+  return {
+    day, подпись: ruDay(day), рабочий: working,
+    хранилище: rows.length && pdDown() ? 'недоступно' : 'ок',
+    услуги: plannerServices(withServices),
+    записи: rows.map(b => ({ ...plannerRow(b), имя: b.name, телефон: b.phone, пометка: b.note || '' })),
   };
 }
 
@@ -1874,8 +1935,7 @@ async function handleTelegram(env, update) {
     return;
   }
 
-  const sched = await loadSchedule(env);
-  const now = new Date();
+  const now = new Date(Date.now() + EKB * 60000);
 
   if (msg && msg.text) {
     const raw = msg.text.trim();
@@ -1884,11 +1944,11 @@ async function handleTelegram(env, update) {
     // ---- нажатия кнопок меню ----
     if (raw === '✍️ Записать клиента') {
       await setState(env, { step: 'day' });
-      const now2 = new Date();
+      const now2 = new Date(Date.now() + EKB * 60000);
       await tg(env, 'sendMessage', {
         chat_id: chatId,
         text: 'Выберите день записи:',
-        reply_markup: tgKeyboard(bookDayButtons(sched, now2.getUTCFullYear(), now2.getUTCMonth())),
+        reply_markup: tgKeyboard(bookDayButtons(await loadSchedule(env), now2.getUTCFullYear(), now2.getUTCMonth())),
       });
       return;
     }
@@ -1897,7 +1957,7 @@ async function handleTelegram(env, update) {
       return;
     }
     if (raw === '📅 График') {
-      await tgShowMonth(env, chatId, null, sched, now.getUTCFullYear(), now.getUTCMonth());
+      await tgShowMonth(env, chatId, null, await loadSchedule(env), now.getUTCFullYear(), now.getUTCMonth());
       return;
     }
     if (raw === '📓 Блокнот') {
@@ -1908,25 +1968,9 @@ async function handleTelegram(env, update) {
       const k = await planerKey(env);
       await tg(env, 'sendMessage', {
         chat_id: chatId,
-        text:
-          'Планер дня — расписание с 8:00 до 20:00.' +
-          NL +
-          NL +
-          SITE +
-          '/planer.html?key=' +
-          k +
-          NL +
-          NL +
-          '⚡ Откройте ссылку и добавьте её на главный экран: меню браузера → «На главный экран». ' +
-          'Появится значок, планер будет открываться мгновенно и работать даже без интернета — ' +
-          'он держит расписание на три недели вперёд прямо в телефоне.' +
-          NL +
-          NL +
-          'Нажмите на свободный час, чтобы записать клиента, или на запись, чтобы позвонить или отменить.' +
-          NL +
-          NL +
-          'Ссылку никому не передавайте: по ней видны телефоны клиентов.',
-        reply_markup: MENU_TG,
+        text: 'Месяц — все даты. Выберите свободное окно, чтобы добавить клиента. Откройте запись, чтобы позвонить.' +
+          NL + 'Без сети видны сохранённые данные. Ссылку никому не передавайте.',
+        reply_markup: { inline_keyboard: [[{ text: 'Открыть планер', url: SITE + '/planer.html?key=' + k }]] },
       });
       return;
     }
@@ -1961,20 +2005,21 @@ async function handleTelegram(env, update) {
     }
 
     if (cmd === '/start') {
+      await clearState(env);
       // кнопки появляются под полем ввода и остаются там — печатать ничего не нужно
       await tg(env, 'sendMessage', {
         chat_id: chatId,
         text:
-          'Здравствуйте, Анастасия!\n\nВнизу появились кнопки — всё делается нажатиями:\n\n' +
+          'Здравствуйте!\n\nВнизу появились кнопки — всё делается нажатиями:\n\n' +
           '✍️ Записать клиента — если позвонили напрямую\n' +
           '📋 Мои записи — кто и когда придёт\n' +
           '📅 График — отметить выходные\n' +
-          '📓 Блокнот — фамилии и всё, что нужно не забыть\n' +
-          '📱 Календарь на телефон — записи сами появятся в календаре',
+          '📖 Планер дня — весь месяц, окна и контакты\n' +
+          '📱 Календарь на телефон — ссылка для подписки',
         reply_markup: MENU_TG,
       });
     } else if (cmd === '/grafik' || cmd === '/график') {
-      await tgShowMonth(env, chatId, null, sched, now.getUTCFullYear(), now.getUTCMonth());
+      await tgShowMonth(env, chatId, null, await loadSchedule(env), now.getUTCFullYear(), now.getUTCMonth());
     } else if (cmd === '/zapisi' || cmd === '/записи') {
       await tg(env, 'sendMessage', { chat_id: chatId, text: await upcomingText(env) });
     } else if (cmd === '/zametki' || cmd === '/заметки') {
@@ -2017,7 +2062,7 @@ async function handleTelegram(env, update) {
       await tg(env, 'editMessageReplyMarkup', {
         chat_id: chatId,
         message_id: cb.message.message_id,
-        reply_markup: tgKeyboard(bookDayButtons(sched, yy, mm - 1)),
+        reply_markup: tgKeyboard(bookDayButtons(await loadSchedule(env), yy, mm - 1)),
       });
       return;
     }
@@ -2049,10 +2094,15 @@ async function handleTelegram(env, update) {
     if (data0.startsWith('bs:')) {
       const st = await getState(env);
       st.service = SERVICE_NAMES[parseInt(data0.slice(3), 10)];
+      if (!st.day || !DURATION[st.service]) {
+        await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'Нажмите «Записать клиента» заново', show_alert: true });
+        return;
+      }
       st.step = 'slot';
-      await setState(env, st);
-      const sb = await slotButtons(env, st.day, st.service);
-      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id });
+      const [sb] = await Promise.all([
+        slotButtons(env, st.day, st.service), setState(env, st),
+        tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => null),
+      ]);
       await tg(env, 'editMessageText', {
         chat_id: chatId,
         message_id: cb.message.message_id,
@@ -2074,6 +2124,10 @@ async function handleTelegram(env, update) {
     if (data0.startsWith('bt:')) {
       const st = await getState(env);
       st.start = parseInt(data0.slice(3), 10);
+      if (!st.day || !DURATION[st.service] || st.step !== 'slot' || !Number.isInteger(st.start)) {
+        await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'Нажмите «Записать клиента» заново', show_alert: true });
+        return;
+      }
       st.step = 'name';
       await setState(env, st);
       await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id });
@@ -2140,7 +2194,8 @@ function maxKeyboard(rows) {
       payload: {
         buttons: rows.map(function (row) {
           return row.map(function (b) {
-            return { type: 'callback', text: b.text, payload: b.data };
+            if (b.url) return { type: 'link', text: b.text, url: b.url };
+            return { type: 'callback', text: b.text.trim() || '·', payload: b.data };
           });
         }),
       },
@@ -2182,29 +2237,15 @@ async function handleMax(env, update) {
       return;
     }
 
-    const sched = await loadSchedule(env);
-    const now = new Date();
     if (text === '/start') {
-      await maxSend(env, chatId, 'Здравствуйте, Анастасия!' + NL + NL +
-        'Здесь приходят новые записи и можно посмотреть расписание.' + NL +
-        'Записать клиента и отметить выходные удобнее в Telegram или в планере — ' +
-        'МАКС для этого слишком медленный.', MENU_MAX);
+      await clearState(env, 'max');
+      await maxSend(env, chatId, 'Море красок · Расписание' + NL +
+        'Выберите дату в планере. В разделе «График» можно отметить выходные.', MENU_MAX);
     } else if (text === '/grafik' || text === 'график') {
-      // календарь на месяц в МАКСе не доживал до отрисовки — отправляем туда,
-      // где он работает быстро
-      await maxSend(
-        env,
-        chatId,
-        'Отметить выходные удобнее в Telegram: там календарь открывается сразу.' +
-          NL +
-          NL +
-          'Посмотреть расписание и записать клиента — в планере:' +
-          NL +
-          SITE +
-          '/planer.html?key=' +
-          (await planerKey(env)),
-        MENU_MAX,
-      );
+      const t = new Date(Date.now() + EKB * 60000);
+      const sc = await loadSchedule(env);
+      await maxSend(env, chatId, monthText(sc, t.getUTCFullYear(), t.getUTCMonth()),
+        calendarButtons(sc, t.getUTCFullYear(), t.getUTCMonth()));
     } else if (text === '/zapisi' || text === 'записи') {
       await maxSend(env, chatId, await upcomingText(env));
     } else if (text === '/zametki' || text === 'заметки') {
@@ -2220,11 +2261,11 @@ async function handleMax(env, update) {
           'Любой текст без команды сохраняется в блокнот.',
       );
     } else {
-      const st = await getState(env);
+      const st = await getState(env, 'max');
       if (st.step === 'name') {
         // последний шаг записи клиента: имя и телефон одной строкой
         const res = await bookFromLine(env, st, (m.body && m.body.text) || '');
-        await clearState(env);
+        await clearState(env, 'max');
         await maxSend(env, chatId, res.text, MENU_MAX);
       } else {
         // ответ на конкретное сообщение в МАКСе не отслеживаем — пишем в общий блокнот
@@ -2239,29 +2280,19 @@ async function handleMax(env, update) {
   if (type === 'message_callback' && update.callback) {
     const cbk = update.callback;
     const chatId = update.message && update.message.recipient && update.message.recipient.chat_id;
+    const owner = await getSetting(env, 'max_chat');
+    const admin = env.MAX_ADMIN_ID && String(cbk.user?.user_id) === String(env.MAX_ADMIN_ID);
+    if (!chatId || (!admin && (!owner || String(owner) !== String(chatId)))) return;
     const data = cbk.payload || '';
 
-    /* Пошаговая запись клиента: день → услуга → время → имя с телефоном.
-       Ответ на нажатие в МАКСе один — /answers, он же и перерисовывает
-       сообщение, поэтому каждый шаг отдаёт новый текст и новые кнопки. */
-    /* Отвечать надо быстро: МАКС ждёт ответа на нажатие пару секунд и молча
-       бросает. Поэтому работа с базой идёт после ответа, а не до.
-       Если ответить не успели — шлём обычным сообщением, чтобы мастер
-       не смотрела на кнопку, которая «не работает». */
-    const step = async function (text, rows) {
-      /* Раньше ответ на нажатие нёс в себе целое сообщение с клавиатурой:
-         МАКС отвечал на это 1,5 секунды и часто не успевал, а результат
-         подменял старое сообщение с меню — оно далеко вверху, и мастеру
-         приходилось листать. Теперь нажатие подтверждаем пустым ответом
-         (он быстрый), а содержимое шлём новым сообщением вниз чата. */
-      await maxApi(
-        env,
-        '/answers',
-        {},
-        '?callback_id=' + encodeURIComponent(cbk.callback_id),
-      ).catch(function () {});
-      if (chatId) await maxSend(env, chatId, text, rows);
-    };
+    // Подтверждение нажатия и загрузка содержимого идут параллельно.
+    const query = '?callback_id=' + encodeURIComponent(cbk.callback_id);
+    const ack = () => maxApi(env, '/answers', {}, query).catch(() => null);
+    if (data === 'x') { await ack(); return; }
+    const early = /^(menu:|b[mdgst]:)/.test(data) ? ack() : null;
+    const step = (text, rows) => Promise.all([
+      early, maxSend(env, chatId, text, rows?.length ? rows : undefined),
+    ]);
 
     if (data === 'menu:zapis' || data.startsWith('bm:')) {
       const sc = await loadSchedule(env);
@@ -2270,20 +2301,18 @@ async function handleMax(env, update) {
         y = parseInt(data.slice(3, 7), 10);
         mo = parseInt(data.slice(8), 10) - 1;
       } else {
-        const t = new Date();
+        const t = new Date(Date.now() + EKB * 60000);
         y = t.getUTCFullYear();
         mo = t.getUTCMonth();
       }
-      // сначала ответ мастеру, запись состояния — следом
+      await setState(env, { step: 'day' }, 'max');
       await step('Выберите день записи:', bookDayButtons(sc, y, mo));
-      await setState(env, { step: 'day' });
       return;
     }
 
     if (data.startsWith('bd:')) {
-      // клавиатура услуг не зависит от базы — отвечаем сразу, состояние потом
+      await setState(env, { step: 'service', day: data.slice(3) }, 'max');
       await step('📅 ' + ruDay(data.slice(3)) + NL + NL + 'Какая услуга?', serviceButtons());
-      await setState(env, { step: 'service', day: data.slice(3) });
       return;
     }
 
@@ -2299,10 +2328,14 @@ async function handleMax(env, update) {
       return;
     }
     if (data.startsWith('bs:')) {
-      const st = await getState(env);
+      const st = await getState(env, 'max');
       st.service = SERVICE_NAMES[parseInt(data.slice(3), 10)];
+      if (!st.day || !DURATION[st.service]) {
+        await step('Выберите дату в планере заново.', MENU_MAX);
+        return;
+      }
       st.step = 'slot';
-      await setState(env, st);
+      await setState(env, st, 'max');
       const sb = await slotButtons(env, st.day, st.service);
       await step(
         '📅 ' +
@@ -2323,10 +2356,14 @@ async function handleMax(env, update) {
     }
 
     if (data.startsWith('bt:')) {
-      const st = await getState(env);
+      const st = await getState(env, 'max');
       st.start = parseInt(data.slice(3), 10);
+      if (!st.day || !DURATION[st.service] || st.step !== 'slot' || !Number.isInteger(st.start)) {
+        await step('Выберите дату в планере заново.', MENU_MAX);
+        return;
+      }
       st.step = 'name';
-      await setState(env, st);
+      await setState(env, st, 'max');
       await step(
         '📅 ' +
           ruDay(st.day) +
@@ -2355,21 +2392,9 @@ async function handleMax(env, update) {
         out = await notesText(env);
       } else if (what === 'planer') {
         const k = await planerKey(env);
-        out =
-          'Планер дня — расписание с 8:00 до 20:00.' +
-          NL +
-          NL +
-          SITE +
-          '/planer.html?key=' +
-          k +
-          NL +
-          NL +
-          'Добавьте ссылку на главный экран телефона — планер будет открываться мгновенно ' +
-          'и работать без интернета.' +
-          NL +
-          'Нажмите на свободный час, чтобы записать клиента.' +
-          NL +
-          'Ссылку никому не передавайте: по ней видны телефоны клиентов.';
+        await step('Выберите дату, затем свободное время. Без сети видны сохранённые дни.' +
+          NL + 'Ссылку никому не передавайте.', [[{text:'Открыть планер', url:SITE + '/planer.html?key=' + k}]]);
+        return;
       } else if (what === 'cal') {
         const k = await calendarKey(env);
         out =
@@ -2385,24 +2410,12 @@ async function handleMax(env, update) {
           'Андроид: calendar.google.com на компьютере → «Другие календари» → «Подписаться по URL».';
       } else if (what === 'grafik') {
         const sc = await loadSchedule(env);
-        const t = new Date();
-        await maxApi(env, '/answers', {}, '?callback_id=' + encodeURIComponent(cbk.callback_id)).catch(
-          function () {},
-        );
-        if (chatId) {
-          await maxSend(
-            env,
-            chatId,
-            monthText(sc, t.getUTCFullYear(), t.getUTCMonth()),
-            calendarButtons(sc, t.getUTCFullYear(), t.getUTCMonth()),
-          );
-        }
+        const t = new Date(Date.now() + EKB * 60000);
+        await step(monthText(sc, t.getUTCFullYear(), t.getUTCMonth()),
+          calendarButtons(sc, t.getUTCFullYear(), t.getUTCMonth()));
         return;
       }
-      await maxApi(env, '/answers', {}, '?callback_id=' + encodeURIComponent(cbk.callback_id)).catch(
-        function () {},
-      );
-      if (chatId) await maxSend(env, chatId, out, MENU_MAX);
+      await step(out || 'Выберите действие', MENU_MAX);
       return;
     }
 
@@ -2421,15 +2434,13 @@ async function handleMax(env, update) {
       const fresh = await loadSchedule(env);
       const y = parseInt(res.key.slice(0, 4), 10),
         mo = parseInt(res.key.slice(5), 10) - 1;
-      await maxApi(
-        env,
-        '/answers',
-        {
-          message: { text: monthText(fresh, y, mo), attachments: maxKeyboard(calendarButtons(fresh, y, mo)) },
-          notification: res.toast || undefined,
-        },
-        '?callback_id=' + encodeURIComponent(cbk.callback_id),
-      );
+      const text = monthText(fresh, y, mo);
+      const buttons = calendarButtons(fresh, y, mo);
+      const result = await maxApi(env, '/answers', {
+        message: { text, attachments: maxKeyboard(buttons) }, notification: res.toast || undefined,
+      }, query).catch(() => null);
+      if (!result || result.code || result.success === false || result.status >= 400)
+        await maxSend(env, chatId, text, buttons);
     }
   }
 }
@@ -2450,7 +2461,7 @@ async function handleBooking(env, body) {
   const date = clean(body.date, 20);
 
   if (!name || !phone) return { ok: false, error: 'Укажите имя и телефон' };
-  if (clean(body.website, 50)) return { ok: true }; // ловушка для ботов
+  if (clean(body.website, 50)) return { ok: false, error: 'Обновите страницу и повторите запись' };
 
   const lines = ['🔔 Новая заявка с сайта', '', '👤 ' + name, '📞 ' + phone];
   if (service) lines.push('💅 ' + service);
@@ -2658,7 +2669,7 @@ async function handleSetup(env, url) {
   if (env.MAX_CLIENT_TOKEN) {
     out.макс_клиентский = await maxc(env, '/subscriptions', {
       url: base + '/maxc',
-      update_types: ['message_created', 'message_callback'],
+      update_types: ['bot_started', 'message_created', 'message_callback'],
     });
   }
   return out;
@@ -2735,7 +2746,7 @@ export default {
         return new Response(await calendarIcs(env), {
           headers: {
             'Content-Type': 'text/calendar; charset=utf-8',
-            'Cache-Control': 'public, max-age=300',
+            'Cache-Control': 'private, no-store',
             'Content-Disposition': 'inline; filename="more-krasok.ics"',
           },
         });
@@ -2754,10 +2765,17 @@ export default {
         const day = url.searchParams.get('day') || nowEkb().day;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: 'Нужен день' }, 400, cors);
 
+        cors['Cache-Control'] = 'private, no-store';
+        if (path === '/planer/data' && url.searchParams.get('month') === '1')
+          return json(await monthData(env, day, url.searchParams.get('svc') !== '0'), 200, cors);
         if (path === '/planer/data')
           return json(await dayData(env, day, url.searchParams.get('svc') !== '0'), 200, cors);
 
-        if (path === '/planer/add' && request.method === 'POST') {
+        // Шлюз пропускает POST /planer/add и /planer/cancel. Сохраняем также прямые пути.
+        const action = path === '/planer/add' ? (url.searchParams.get('action') || 'add') : null;
+        if (action && !['add','name','visit'].includes(action))
+          return json({ ok:false, error:'Неизвестное действие' },400,cors);
+        if (action === 'add' && request.method === 'POST') {
           const b = await request.json().catch(function () {
             return {};
           });
@@ -2776,13 +2794,13 @@ export default {
         /* Вписать имя и телефон в уже созданную запись. Нужно после сбоя
            хранилища: запись в такие минуты создаётся, а имя сохранить
            некуда, и мастер вписывает его потом вручную. */
-        if (path === '/planer/name' && request.method === 'POST') {
+        if ((path === '/planer/name' || action === 'name') && request.method === 'POST') {
           const b = await request.json().catch(function () {
             return {};
           });
           const id = parseInt(b.id, 10);
-          const row = await env.DB.prepare('SELECT id FROM bookings WHERE id = ?').bind(id).first();
-          if (!row) return json({ ok: false, error: 'Запись не найдена' }, 404, cors);
+          const row = await env.DB.prepare("SELECT id FROM bookings WHERE id = ? AND status != 'cancelled'").bind(id).first();
+          if (!row) return json({ ok: false, error: 'Запись не найдена' }, 400, cors);
           const old = (await pdLoad(env, id)) || {};
           const ok = await pdSave(
             env,
@@ -2801,14 +2819,16 @@ export default {
 
         /* Отметка «пришла / не пришла». Мастер ставит её в планере одним
            нажатием: иначе неявки остаются только у неё в голове. */
-        if (path === '/planer/visit' && request.method === 'POST') {
+        if ((path === '/planer/visit' || action === 'visit') && request.method === 'POST') {
           const b = await request.json().catch(function () {
             return {};
           });
           const id = parseInt(b.id, 10);
+          if (!Number.isSafeInteger(id) || ![true, false, 1, 0, null].includes(b.пришёл))
+            return json({ok:false, error:'Проверьте отметку'},400,cors);
           const был = b.пришёл === true || b.пришёл === 1 ? 1 : b.пришёл === null ? null : 0;
-          const r = await env.DB.prepare('UPDATE bookings SET attended = ?, attended_at = ? WHERE id = ?')
-            .bind(был, был === null ? null : new Date().toISOString(), id)
+          const r = await env.DB.prepare("UPDATE bookings SET attended = ?, attended_at = ? WHERE id = ? AND day = ? AND status != 'cancelled'")
+            .bind(был, был === null ? null : new Date().toISOString(), id, day)
             .run();
           return json({ ok: !!r.meta.changes, пришёл: был }, r.meta.changes ? 200 : 404, cors);
         }
@@ -2839,6 +2859,11 @@ export default {
       /* Временная проверка: сколько кнопок принимает МАКС.
          Шлём в заведомо несуществующий чат — если клавиатура велика,
          ошибка придёт про неё, а не про чат, и мамин чат не засоряется. */
+      if (path === '/diag' || path === '/diag/max') {
+        if (!env.ADMIN_KEY || request.headers.get('X-Admin-Key') !== env.ADMIN_KEY) {
+          return new Response('Нет доступа', { status: 403 });
+        }
+      }
       if (path === '/diag/max') {
         const cases = {
           'обычные кнопки': [[{ text: '1', data: 'a' }, { text: '2', data: 'b' }]],
@@ -2926,7 +2951,7 @@ export default {
           env.DB.prepare(
             "SELECT substr(day,1,7) AS месяц, count(*) AS всего, " +
               "sum(CASE WHEN status='cancelled' THEN 1 ELSE 0 END) AS отменено, " +
-              "sum(CASE WHEN client_kind IS NULL THEN 1 ELSE 0 END) AS без_чата " +
+              "sum(CASE WHEN client_chat IS NULL THEN 1 ELSE 0 END) AS без_чата " +
               'FROM bookings GROUP BY месяц ORDER BY месяц',
           ),
           env.DB.prepare('SELECT status AS статус, count(*) AS сколько FROM bookings GROUP BY status'),
@@ -3051,6 +3076,7 @@ export default {
       return new Response('Море красок', { status: 200 });
     } catch (e) {
       console.log('Ошибка: ' + e.stack);
+      if (path.startsWith('/planer/')) return json({ok:false, error:'Не удалось получить ответ планера'}, 503, cors);
       if (path === '/book')
         return json({ ok: false, error: 'Не удалось отправить. Позвоните: ' + PHONE }, 500, cors);
       return new Response('ok'); // мессенджеру всё равно отвечаем успехом

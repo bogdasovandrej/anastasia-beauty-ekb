@@ -1,13 +1,13 @@
 {
   "name": "Планер — Море красок",
   "short_name": "Планер",
-  "description": "Записи мастера: смотреть и добавлять, в том числе без интернета",
+  "description": "Записи мастера: просмотр сохранённых дней без интернета, запись при подключении",
   "start_url": "planer.html",
   "scope": "planer.html",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#faf7f4",
-  "theme_color": "#faf7f4",
+  "background_color": "#f2f5fa",
+  "theme_color": "#f2f5fa",
   "lang": "ru",
   "icons": [
     { "src": "images/logo.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any" },
