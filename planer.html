@@ -131,6 +131,10 @@ details[open] summary:after{content:'Свернуть'}
 #draftList button:first-child{flex:1;text-align:left;overflow-wrap:anywhere}
 #draftList button:last-child{width:44px}
 #copyMonth{width:100%;margin-top:8px}
+.autoLabel{display:flex;align-items:center;gap:12px;padding:12px 4px 4px;font-size:14px;font-weight:650;color:#163d76}
+.autoLabel input{flex:none;width:22px;height:22px;accent-color:#143f86}
+#autoStatus,.autoHint{display:block;font-size:12px;line-height:1.4;margin-left:38px;color:#425b7d}
+#autoStatus{font-weight:600}
 #add{max-height:92dvh;overflow:auto}
 #add .btns{position:sticky;bottom:0;background:white;padding-block:8px}
 #add .btns button{min-height:48px}
@@ -198,6 +202,9 @@ footer a{color:#204f9d;display:inline-block;padding:12px 2px}
   <div class="monthGrid" id="dates"></div>
   <div class="legend"><span>Рабочий</span><span class="booked">Есть записи</span><span class="off">Выходной</span><span class="unknown">Нет данных</span></div>
   <button id="copyMonth">Сохранить месяц без сети · 7 дней</button>
+  <label class="autoLabel"><input type="checkbox" id="autoCopy">Автокопия на 14 дней вперёд</label>
+  <span class="autoHint">Только на личном телефоне. Сохраняет имена и контакты, пока планер открыт. Срок хранения копии до 7 дней.</span>
+  <span id="autoStatus" role="status"></span>
   <p id="monthStatus" role="status"></p>
   <div class="btns"><button class="gray" id="monthClose">Закрыть</button><button id="goToday">Сегодня</button></div>
 </dialog>
@@ -273,7 +280,7 @@ function trimCopies(clear){
     }
   }catch(e){}
   if(clear){
-    for(var name of ['names','pending','plannerUpdated','key'])drop(name);
+    for(var name of ['names','pending','plannerUpdated','autoCopy','autoStatus','key'])drop(name);
     return;
   }
   var changed=false;
@@ -542,7 +549,7 @@ async function refresh(){
     var m=await fetchMonth(k);
     if(!active())return;
     if(m.days[d]){
-      data=cachedDay(d);markFresh();render();fast=true;
+      data=cachedDay(d);markFresh();render();fast=true;planCopy();
       var endKey=keyOf(shiftDay(d,13));
       if(!navigator.connection?.saveData&&endKey!==k&&d===today()&&!(Date.now()-snapshot(shiftDay(d,13))?.savedAt<300000)){
         setTimeout(function(){if(day===d&&!document.hidden)fetchMonth(endKey).catch(function(){})},1200);
@@ -962,6 +969,71 @@ byId('lengths').onclick=e=>{
 };
 byId('filterSvc').onchange=e=>setFilter(e.target.value);
 byId('clearFilter').onclick=()=>setFilter('');
+// Only on a trusted device. Refresh the next two weeks in the background
+// while the planner is visible. Never send bookings or drafts from this job.
+var autoRunning=false,autoTimer;
+function sameTimes(a,b){
+  return !!a&&!!b&&a.day===b.day&&a.рабочий===b.рабочий&&Array.isArray(a.записи)&&Array.isArray(b.записи)&&
+    a.записи.length===b.записи.length&&a.записи.every(r=>b.записи.some(x=>x.id===r.id&&x.начало===r.начало&&x.конец===r.конец));
+}
+function freshContacts(r){
+  return r?.хранилище==='ок'&&r.записи.every(b=>b.имя&&!NONAME.test(b.имя)&&!b.изПамяти);
+}
+function copyReady(d,snap){
+  var c=loadDay(d);
+  return sameTimes(c,snap)&&freshContacts(c)&&Date.now()-c.savedAt<12*3600000;
+}
+function planCopy(){
+  if(!KEY||!load('autoCopy')||autoRunning)return;
+  clearTimeout(autoTimer);autoTimer=setTimeout(autoCopy,1200);
+}
+async function autoCopy(){
+  if(autoRunning||!KEY)return;
+  var who=KEY,rev=generation,note=byId('autoStatus'),first=today(),end=shiftDay(first,13);
+  function active(){
+    return !locked&&KEY===who&&load('key')===who&&rev===generation&&load('autoCopy')&&
+      !document.hidden&&navigator.onLine&&!byId('copyMonth').disabled;
+  }
+  if(!active())return;
+  autoRunning=true;
+  try{
+    note.textContent='Обновляю копию…';
+    var count=0;
+    for(var d=first;d<=end;d=shiftDay(d,1)){
+      if(!active())return;
+      var k=keyOf(d),m=snapshot(d);
+      if(!m||Date.now()-m.savedAt>15*60000)m=await fetchMonth(k);
+      var expected=m.days[d];
+      if(!active())return;
+      if(!expected||load('month_'+k)?.savedAt!==m.savedAt)throw Error();
+      if(!expected.записи.length)continue;
+      if(!copyReady(d,expected)){
+        var began=Date.now();
+        var row=await get(dayUrl(d));
+        if(!active())return;
+        if(!sameTimes(row,snapshot(d)?.days?.[d])||!freshContacts(row))throw Error();
+        if(!(loadDay(d)?.savedAt>=began))saveDay(d,row);
+        if(!copyReady(d,expected))throw Error();
+      }
+      count+=expected.записи.length;
+    }
+    if(!active())return;
+    var status='На телефоне · '+count+' зап. до '+end.slice(8)+'.'+end.slice(5,7)+' включительно · '+new Date().toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+    save('autoStatus',status);note.textContent=status;
+  }catch{
+    if(active())note.textContent='Автокопия неполная. Повторю при обновлении.';
+  }finally{
+    autoRunning=false;
+    if(!active())note.textContent=load('autoCopy')?load('autoStatus')||'Копия пока не готова':'';
+  }
+}
+byId('autoCopy').onchange=function(){
+  save('autoCopy',this.checked);
+  this.checked=!!load('autoCopy');
+  byId('autoStatus').textContent=this.checked?'Обновлю при подключении':'';
+  if(!this.checked){drop('autoStatus');return}
+  planCopy();
+};
 byId('copyMonth').onclick=async function(){
   var k=monthKey,button=this,status=byId('monthStatus');
   if(!navigator.onLine){status.textContent='Для обновления копии подключитесь к сети.';return}
@@ -1031,6 +1103,8 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{update
     KEY=q;save('key',q);
   }else KEY=prior;
   if(!KEY){document.getElementById('gate').hidden=false;return}
+  byId('autoCopy').checked=!!load('autoCopy');
+  byId('autoStatus').textContent=load('autoStatus')||'';
   document.getElementById('app').hidden=false;
   selectDay(today());
   setInterval(function(){

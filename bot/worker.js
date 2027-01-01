@@ -192,6 +192,7 @@ async function applyTap(env, data) {
     } else {
       await env.DB.prepare('INSERT OR IGNORE INTO off_days (ym, day) VALUES (?, ?)').bind(ym, d).run();
     }
+    env.archiveDirty=true;
     const mm = parseInt(ym.slice(5), 10) - 1;
     return { toast: d + ' ' + MGEN[mm] + ' — ' + (has ? 'рабочий день' : 'выходной'), key: ym };
   }
@@ -203,9 +204,11 @@ async function applyTap(env, data) {
         env.DB.prepare('DELETE FROM open_months WHERE ym = ?').bind(ym),
         env.DB.prepare('DELETE FROM off_days WHERE ym = ?').bind(ym),
       ]);
+      env.archiveDirty=true;
       return { toast: 'Месяц закрыт', key: ym };
     }
     await env.DB.prepare('INSERT OR IGNORE INTO open_months (ym) VALUES (?)').bind(ym).run();
+    env.archiveDirty=true;
     return { toast: 'Месяц открыт — отметьте выходные', key: ym };
   }
 
@@ -576,6 +579,7 @@ async function createBooking(env, body, ctx, manual = null) {
     .run();
 
   if (!res.meta.changes) return { ok: false, error: 'Это время только что заняли. Выберите другое, пожалуйста' };
+  env.archiveDirty=true;
   const id = res.meta.last_row_id;
   /* Имя и телефон — в российское хранилище. Ждём ответа: у вызова есть срок
      в несколько секунд, а если хранилище молчит, отказ приходит сразу. Зато
@@ -818,6 +822,7 @@ async function cancelBooking(env, id) {
   if (!b) return 'Запись не найдена';
   const p = await pdLoad(env, id);
   await env.DB.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?").bind(id).run();
+  env.archiveDirty=true;
   return (
     'Запись отменена, время снова свободно.' +
     (p && p.phone ? '\nПозвоните клиенту: ' + p.phone : '')
@@ -2741,11 +2746,99 @@ async function handleSetup(env, url) {
 
 // ---------- точка входа ----------
 
+// A recoverable schedule outside D1. No names, phones, chat ids, keys or messages.
+// Use a separate, non-numeric namespace of the private object API. Contact objects
+// stay in Yandex and can be joined by booking id even if the worker is down.
+async function archiveObject(env, action, id, note) {
+  const r = await fetch(PD_URL + action, {
+    method:'POST', redirect:'manual', signal:AbortSignal.timeout(7000),
+    headers:{'Content-Type':'application/json','X-Pd-Key':env.PD_KEY},
+    body:JSON.stringify({id,note}),
+  });
+  if (!r.ok) throw Error('archive transport');
+  const result = await r.json();
+  if (!result.ok) throw Error('archive storage');
+  return result.data;
+}
+
+async function archiveSchedule(env) {
+  if (!env.PD_KEY) throw Error('storage not configured');
+  const [bookings,months,days] = await env.DB.batch([
+    env.DB.prepare('SELECT id,day,start_min,end_min,service,status,created_at,client_kind,reminded_day,attended,attended_at FROM bookings ORDER BY id'),
+    env.DB.prepare('SELECT ym FROM open_months ORDER BY ym'),
+    env.DB.prepare('SELECT ym,day FROM off_days ORDER BY ym,day'),
+  ]);
+  const rows=bookings.results;
+  if (!rows.length || rows.some(b=>!Number.isSafeInteger(b.id)||!(b.start_min<b.end_min))) throw Error('archive invalid');
+  const payload=JSON.stringify({schema:1,bookings:rows,months:months.results,days:days.results});
+  const bytes=new TextEncoder().encode(payload);
+  if (bytes.length>700000) throw Error('archive size');
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  const key='archive_v1';
+  const last=JSON.parse(await getSetting(env,key)||'{}');
+  const day=nowEkb().day;
+  // A reset or severe truncation must never age out the healthy rotation.
+  if (last.count && rows.length<last.count*0.7) throw Error('archive large drop');
+  const same=last.day===day && last.digest===digest;
+  if (same) {
+    const saved=await archiveObject(env,'get',last.id);
+    let copy;
+    try{copy=JSON.parse(saved?.note||'null')}catch{}
+    if (copy?.payload===payload && copy.digest===digest && copy.version===last.version)
+      return {changed:false, count:rows.length, at:last.at};
+  }
+  // Seven daily restore points and twelve intermediate checkpoints. Allocate
+  // separate change slots even if simultaneous bookings finish out of order.
+  const seq=await env.DB.prepare("INSERT INTO settings (k,v) VALUES ('archive_seq','1') ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1 RETURNING v").first();
+  const version=Number(seq.v);
+  const slot=last.day!==day?'d'+(Math.floor(Date.parse(day)/86400000)%7):'v'+(version%12);
+  const id='mk_schedule_1_'+slot;
+  const at=new Date().toISOString();
+  const note=JSON.stringify({at,version,digest,payload});
+  await archiveObject(env,'put',id,note);
+  if ((await archiveObject(env,'get',id))?.note!==note) throw Error('archive readback');
+  const meta=JSON.stringify({id,at,version,day,digest,count:rows.length});
+  await env.DB.prepare("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(json_extract(settings.v,'$.version') AS INTEGER) < ?")
+    .bind(key,meta,version).run();
+  return {changed:true,count:rows.length,at};
+}
+
+function queueArchive(env,ctx) {
+  // Always retry from a new, consistent DB snapshot on the next cron tick.
+  if (ctx?.waitUntil) ctx.waitUntil(archiveSchedule(env).catch(()=>console.error('Schedule backup failed, will retry')));
+}
+
+async function channelStatus(env) {
+  async function check(kind,token,path) {
+    if (!token) return {configured:false};
+    const request=async url=>{
+      const r=await fetch(url,{headers:kind==='max'?{Authorization:token}:{},redirect:'manual',signal:AbortSignal.timeout(6500)});
+      if (!r.ok) throw Object.assign(Error(),{status:r.status});
+      return r.json();
+    };
+    try {
+      if(kind==='tg'){
+        const base='https://api.telegram.org/bot'+token;
+        const [me,hook]=await Promise.all([request(base+'/getMe'),request(base+'/getWebhookInfo')]);
+        return {online:!!me.ok,hook:hook.result?.url===SELF_URL+path,pending:hook.result?.pending_update_count,lastErrorAt:hook.result?.last_error_date||null};
+      }
+      const [me,hook]=await Promise.all([request(MAX_API+'/me'),request(MAX_API+'/subscriptions')]);
+      const sub=hook.subscriptions?.find(s=>s.url===SELF_URL+path);
+      return {online:!!me.user_id,hook:!!sub,callbacks:!!sub&&['message_callback','message_created'].every(k=>sub.update_types?.includes(k))};
+    }catch(e){return {online:false,status:e.status||0}}
+  }
+  const [tg,tgc,max,maxc]=await Promise.all([
+    check('tg',env.TG_TOKEN,'/tg'),check('tg',env.TG_CLIENT_TOKEN,'/tgc'),
+    check('max',env.MAX_TOKEN,'/max'),check('max',env.MAX_CLIENT_TOKEN,'/maxc')]);
+  return {tg,tgc,max,maxc};
+}
+
 export default {
   /* Задача идёт каждые полчаса: напоминания за сутки уходят с 10:00 до 11:00,
      и второй запуск в этом окне — повтор, если мессенджер не ответил.
      Уборка и утренняя сводка мастеру нужны раз в день, поэтому они по времени. */
   async scheduled(event, env, ctx) {
+    queueArchive(env,ctx);
     const t = new Date(Date.now() + EKB * 60000);
     const утро = t.getUTCHours() === 8 && t.getUTCMinutes() < 30;
 
@@ -2775,6 +2868,8 @@ export default {
   },
 
   async fetch(request, env, ctx) {
+    // Bind dirty state to this request only, never to the shared environment.
+    env=Object.create(env);
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -2798,6 +2893,19 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 
     try {
+      if (path === '/ops/archive' || path === '/ops/channels') {
+        const headers={'Cache-Control':'private, no-store'};
+        if(!env.ADMIN_KEY||request.headers.get('X-Admin-Key')!==env.ADMIN_KEY)
+          return json({ok:false},403,headers);
+        if(request.method!==(path==='/ops/archive'?'POST':'GET'))return json({ok:false},405,headers);
+        try{
+          const info=path==='/ops/archive'?await archiveSchedule(env):await channelStatus(env);
+          return json({ok:true,...info},200,headers);
+        }catch(e){
+          const reason=/^archive [a-z ]+$/.test(e.message)?e.message:String(e.message).startsWith('D1')?'database':'unavailable';
+          return json({ok:false,reason},503,headers);
+        }
+      }
       if (path === '/schedule.json') {
         const sched = await loadSchedule(env);
         return json(sched, 200, Object.assign({ 'Cache-Control': 'public, max-age=120' }, cors));
@@ -2894,6 +3002,7 @@ export default {
           const r = await env.DB.prepare("UPDATE bookings SET attended = ?, attended_at = ? WHERE id = ? AND day = ? AND status != 'cancelled'")
             .bind(был, был === null ? null : new Date().toISOString(), id, day)
             .run();
+          env.archiveDirty=true;
           return json({ ok: !!r.meta.changes, пришёл: был }, r.meta.changes ? 200 : 404, cors);
         }
 
@@ -2907,6 +3016,7 @@ export default {
           const id = parseInt(b.id, 10);
           await pdDelete(env, id);
           const r = await env.DB.prepare('DELETE FROM bookings WHERE id = ?').bind(id).run();
+          env.archiveDirty=true;
           return json({ ok: !!r.meta.changes }, r.meta.changes ? 200 : 404, cors);
         }
 
@@ -3144,6 +3254,8 @@ export default {
       if (path === '/book')
         return json({ ok: false, error: 'Не удалось отправить. Позвоните: ' + PHONE }, 500, cors);
       return new Response('ok'); // мессенджеру всё равно отвечаем успехом
+    } finally {
+      if(env.archiveDirty)queueArchive(env,ctx);
     }
   },
 };

@@ -250,3 +250,58 @@ test('duration filter respects end of day, adjoining appointments and exceptions
   c.data.рабочий=false;
   const closed=c.timeline(c.data);assert.match(closed,/Тест/);assert.doesNotMatch(closed,/data-min/);
 });
+
+test('archive is private, verified before rotating, contains no credentials or contacts, recovers after failure',async()=>{
+  const {context:c,env,db}=setup(),objects=new Map();
+  db.exec('ALTER TABLE bookings ADD COLUMN created_at TEXT');
+  env.ADMIN_KEY='private';
+  Object.assign(c,{crypto:globalThis.crypto,TextEncoder});
+  let fail=false,writes=0;
+  c.fetch=async (url,opt)=>{
+    const row=JSON.parse(opt.body);
+    assert.match(row.id,/^mk_schedule_1_[dv]\d+$/);
+    if(url.endsWith('/put')){writes++;objects.set(row.id,row)}
+    if(fail&&url.endsWith('/get'))throw Error('offline');
+    return Response.json({ok:true,data:objects.get(row.id)});
+  };
+  const ops=(method,key,path='archive')=>c.server.fetch(new Request('https://localhost/ops/'+path,{method,headers:{'X-Admin-Key':key}}),env,{});
+  assert.equal((await ops('POST','wrong')).status,403);
+  assert.equal((await ops('GET','private')).status,405);
+  assert.equal((await ops('GET','wrong','channels')).status,403);
+  assert.equal((await (await ops('POST','private')).json()).count,3);
+  assert.equal((await c.archiveSchedule(env)).changed,false);assert.equal(writes,1);
+  const a=await c.getSetting(env,'archive_v1');
+  const data=JSON.parse(objects.get(JSON.parse(a).id).note);
+  assert.doesNotMatch(data.payload,/phone|name|client_chat|tg_msg_id|planer_key|private|pending/);
+  const copy=JSON.parse(data.payload);
+  assert.equal(copy.bookings.length,3);assert.equal(copy.days[0].day,4);
+  db.exec("UPDATE bookings SET attended=1 WHERE id=2");
+  fail=true;
+  await assert.rejects(()=>c.archiveSchedule(env));
+  assert.equal(await c.getSetting(env,'archive_v1'),a);
+  fail=false;assert.equal((await c.archiveSchedule(env)).changed,true);
+  const b=JSON.parse(await c.getSetting(env,'archive_v1'));
+  objects.get(b.id).note='truncated';
+  assert.equal((await c.archiveSchedule(env)).changed,true);
+  db.exec("DELETE FROM bookings WHERE id>1");
+  await assert.rejects(()=>c.archiveSchedule(env),/large drop/);
+  db.exec('DELETE FROM bookings');
+  await assert.rejects(()=>c.archiveSchedule(env),/invalid/);
+});
+
+test('both client bots reject a stale button after a new master booking and agree with public availability',async()=>{
+  const {context:c,env,db}=setup();
+  const day='2028-02-29',service='Стрижка женская',st={day,service};
+  const cb='ct:600:'+day+':0';
+  assert.equal((await c.selectClientTime(env,{...st},cb)).slot.min,600);
+  db.exec("INSERT INTO bookings(id,day,start_min,end_min,status,service) VALUES (9,'2028-02-29',600,720,'new','Запись вручную')");
+  const lagged=await c.selectClientTime(env,{...st},cb);
+  assert.equal(lagged.slot,undefined);
+  const api=await c.freeSlots(env,day,service);
+  const keyboard=c.clientTimeView(st,api.slots);
+  const shown=keyboard.rows.flat().map(b=>b.data).filter(k=>k.startsWith('ct:'));
+  assert.ok(!shown.includes(cb)&&shown.includes('ct:720:'+day+':0'));
+  assert.equal((await c.dayData(env,day,false)).записи.find(b=>b.id===9).конец,720);
+  db.exec("UPDATE bookings SET status='cancelled' WHERE id=9");
+  assert.equal((await c.selectClientTime(env,{...st},cb)).slot.min,600);
+});
