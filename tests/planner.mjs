@@ -198,3 +198,12 @@ test('MAX and Telegram time selection keeps the same price and duration',async()
   assert.match(calls.at(-1).body.message.text,/10:00–10:30/);
   assert.ok(calls.some(x=>x.body.text?.includes('10:00–10:30')&&x.body.text.includes('600')));
 });
+
+test('original installed shortcut and alternate URL keep the same planner and their manifest identities',()=>{
+  const read=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
+  assert.equal(read('planer.html'),read('planer-v2.html').replace('planer-v2.webmanifest','manifest.webmanifest'));
+  assert.equal(JSON.parse(read('manifest.webmanifest')).start_url,'planer.html');
+  assert.equal(JSON.parse(read('planer-v2.webmanifest')).start_url,'planer-v2.html');
+  assert.match(planner,/function fetchMonth/);
+  assert.match(planner,/filterSvc/);
+});

@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#f2f5fa">
 <title>Планер 2 — Море красок</title>
 <link rel="manifest" href="planer-v2.webmanifest">
+<link rel="icon" href="favicon.svg">
 <link rel="apple-touch-icon" href="images/logo.jpg">
 <style>
 :root{--bg:#f2f5fa;--card:#fff;--ink:#102442;--ink2:#51647b;--ink3:#a8a29e;--line:#dae2ef;
@@ -147,16 +148,16 @@ footer a{color:#204f9d;display:inline-block;padding:12px 2px}
 <div id="gate" class="gate" hidden>
   <h2>Планер</h2>
   <p style="color:#51647b;margin-top:8px">Вставьте ссылку с ключом, которую прислал бот.</p>
-  <input id="gateKey" placeholder="ключ или ссылка целиком">
+  <input type="password" autocomplete="off" id="gateKey" aria-label="Ссылка из бота" placeholder="ключ или ссылка целиком">
   <div class="btns"><button id="gateOk">Открыть</button></div>
 </div>
 
 <div id="app" hidden>
   <div class="top">
     <div class="nav">
-      <button id="prev" aria-label="Назад">←</button>
+      <button id="prev" aria-label="Предыдущий день">←</button>
       <div class="t"><b id="dt">—</b><span id="cnt"></span></div>
-      <button id="next" aria-label="Вперёд">→</button>
+      <button id="next" aria-label="Следующий день">→</button>
     </div>
     <div class="strip" id="strip"></div>
     <div class="tools"><button id="now">Сегодня</button><span class="badge" id="wd"></span>
@@ -172,7 +173,7 @@ footer a{color:#204f9d;display:inline-block;padding:12px 2px}
   </div>
   <div id="status"><span id="sync" role="status"></span> <button id="reload">Обновить</button></div>
   <div class="wrap" id="grid"></div>
-  <footer>Планер 2 · <a href="planer.html">Открыть привычный планер</a></footer>
+  <footer>Море красок · Планер 2</footer>
 </div>
 
 <dialog id="month" aria-labelledby="caption">
@@ -329,9 +330,11 @@ function flushNames(){
 document.getElementById('gateOk').onclick=function(){
   var v=document.getElementById('gateKey').value.trim();
   var m=v.match(/key=([a-f0-9]{16,})/i);
-  KEY=m?m[1]:v;
-  if(!KEY)return;
-  save('key',KEY);location.reload();
+  var input=m?m[1]:v;
+  if(!/^[a-f0-9]{16,}$/i.test(input)){
+    alert('Вставьте полную ссылку из бота.');return;
+  }
+  location.replace(location.pathname+'#key='+input);location.reload();
 };
 
 // ---- сеть ----
@@ -604,7 +607,7 @@ function render(){
   var cached=data&&data.day===day?data:cachedDay(day);
   data=cached;
   var p=day.split('-');
-  document.getElementById('dt').textContent=cached?cached.подпись:(+p[2])+'.'+p[1];
+  document.getElementById('dt').textContent=cached?.подпись||new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'long'});
   document.getElementById('cnt').textContent=cached?(cached.записи.length?'Записей: '+cached.записи.length:'записей нет'):'загружаю…';
   /* Когда хранилище имён молчит (так было 11 октября из-за аварии в Яндекс
      Облаке), мастер видела записи без имён и не понимала, чьи они. Пишем
@@ -922,12 +925,24 @@ window.addEventListener('offline',function(){refreshSequence++;cancelSearch();sy
 document.addEventListener('visibilitychange',function(){
   if(!document.hidden)syncWhenReady();
 });
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(function(){});
 // ---- ключ доступа ----
 (function(){
   var q=new URLSearchParams(location.hash.slice(1)).get('key')||new URLSearchParams(location.search).get('key');
-  if(q&&/^[a-f0-9]{16,}$/i.test(q)){KEY=q;save('key',q);history.replaceState(null,'',location.pathname);}
-  else KEY=load('key');
+  var prior=load('key');
+  if(q)history.replaceState(null,'',location.pathname);
+  if(q&&/^[a-f0-9]{16,}$/i.test(q)){
+    if(prior&&prior!==q){
+      if(Object.keys(load('pending')||{}).length){
+        alert('Сначала отправьте несохранённые контакты в прежнем планере.');
+        q=prior;
+      }else{
+        Object.keys(localStorage).filter(function(k){return /^mk_(day_|month_|names$)/.test(k)})
+          .forEach(function(k){localStorage.removeItem(k)});
+      }
+    }
+    KEY=q;save('key',q);
+  }else KEY=prior;
   if(!KEY){document.getElementById('gate').hidden=false;return}
   document.getElementById('app').hidden=false;
   selectDay(today());

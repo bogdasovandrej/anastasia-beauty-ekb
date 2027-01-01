@@ -1,13 +1,13 @@
 /* Служебный работник планера.
    Задача одна: чтобы страница открывалась мгновенно и работала без сети.
-   Саму страницу и оформление держим в кэше и отдаём сразу, а обновление
-   подтягиваем в фоне. Запросы к серверу через кэш не идут — их данные
+   При открытии проверяем обновления. Если сеть медленная или недоступна,
+   используем сохранённую страницу. Запросы к серверу через кэш не идут — их данные
    планер сам складывает в память телефона. */
-var CACHE = 'mk-planer-v8';
+var CACHE = 'mk-planer-v10';
 var FILES = ['planer.html', 'planer-v2.html', 'planer-v2.webmanifest', 'manifest.webmanifest', 'images/logo.jpg', 'favicon.svg'];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () {
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES.map(path => new Request(new URL(path, self.registration.scope), {cache:'reload'}))); }).then(function () {
     return self.skipWaiting();
   }));
 });
@@ -39,7 +39,11 @@ self.addEventListener('fetch', function (e) {
       return response;
     });
     e.waitUntil(update.then(() => {}, () => {}));
-    e.respondWith(caches.match(page.href).then(hit => hit || update));
+    // На медленной сети не ждём дольше секунды, обновление продолжится в фоне.
+    e.respondWith(caches.open(CACHE).then(cache => cache.match(page.href)).then(hit => {
+      if (!hit) return update;
+      return Promise.race([update.catch(() => hit), new Promise(resolve => setTimeout(() => resolve(hit), 1000))]);
+    }));
     return;
   }
   if (FILES.some(path => new URL(path, self.registration.scope).href === url.href)) {

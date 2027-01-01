@@ -6,8 +6,9 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#f2f5fa">
-<title>Планер — Море красок</title>
+<title>Планер 2 — Море красок</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.svg">
 <link rel="apple-touch-icon" href="images/logo.jpg">
 <style>
 :root{--bg:#f2f5fa;--card:#fff;--ink:#102442;--ink2:#51647b;--ink3:#a8a29e;--line:#dae2ef;
@@ -115,6 +116,31 @@ details[open] summary:after{content:'Свернуть'}
 #infoEditBtn,#addOk{background:#153d75;color:white}
 @media(max-height:560px){.top{position:static}}
 @media(max-width:350px){.tools button{padding-inline:7px}.dlg{padding:12px}.cal{font-size:14px}#month{padding:8px}}
+.picker{margin:12px 12px 0;padding:14px 16px;border:1px solid #dfe6f5;border-radius:20px;background:white}
+.picker label{display:block;font-weight:650;font-size:14px;color:#3e5175}
+.picker div{display:flex;align-items:center;gap:6px;margin-top:6px}
+.picker select{flex:1;min-width:0;height:48px;color:var(--ink);font:inherit;font-weight:600;background:#eff4ff;border:0;border-radius:12px;padding:0 12px}
+#clearFilter{width:44px;height:44px;border:1px solid var(--line);border-radius:50%;background:white;color:var(--ink);font-size:23px}
+#nearest{width:100%;margin-top:10px;border:none;border-radius:12px;min-height:46px;color:white;background:#143f86;font-size:15px;font-weight:650}
+#result:not(:empty){font-size:14px;margin-top:10px}
+#status{padding-top:5px}
+#reload{min-height:40px}
+#grid{padding-top:2px}
+footer{text-align:center;color:#506480;font-size:14px;padding:12px}
+footer a{color:#204f9d;display:inline-block;padding:12px 2px}
+.cell.hit{background:#153d75;color:white}
+.day,.bk,.cell{touch-action:manipulation}
+#next,#prev,#now{font-weight:bold}
+#dt::first-letter{text-transform:uppercase}
+#off button{margin-left:8px}
+#grid details[open] .times{grid-template-columns:repeat(auto-fit,minmax(68px,1fr))}
+@media(prefers-reduced-motion:no-preference){
+ .cell,.bk,.day{transition:background .2s,transform .15s}
+ .cell:active,.bk:active,.day:active{transform:scale(.97)}
+ .times,dialog[open]{animation:slide .18s ease-out}
+ @keyframes slide{from{transform:translateY(8px);opacity:.5}}
+}
+@media(max-width:350px){.monthGrid{gap:2px;grid-template-columns:repeat(7,minmax(0,1fr))}.cal small{font-size:10px}.top{padding-inline:7px}.nav .t b{font-size:16px}}
 </style>
 </head>
 <body>
@@ -122,24 +148,32 @@ details[open] summary:after{content:'Свернуть'}
 <div id="gate" class="gate" hidden>
   <h2>Планер</h2>
   <p style="color:#51647b;margin-top:8px">Вставьте ссылку с ключом, которую прислал бот.</p>
-  <input id="gateKey" placeholder="ключ или ссылка целиком">
+  <input type="password" autocomplete="off" id="gateKey" aria-label="Ссылка из бота" placeholder="ключ или ссылка целиком">
   <div class="btns"><button id="gateOk">Открыть</button></div>
 </div>
 
 <div id="app" hidden>
   <div class="top">
     <div class="nav">
-      <button id="prev" aria-label="Назад">←</button>
+      <button id="prev" aria-label="Предыдущий день">←</button>
       <div class="t"><b id="dt">—</b><span id="cnt"></span></div>
-      <button id="next" aria-label="Вперёд">→</button>
+      <button id="next" aria-label="Следующий день">→</button>
     </div>
     <div class="strip" id="strip"></div>
     <div class="tools"><button id="now">Сегодня</button><span class="badge" id="wd"></span>
       <button id="monthOpen">Весь месяц</button></div>
   </div>
   <div class="offline" id="off">Нет сети — показываю последние загруженные данные</div>
+  <div class="picker">
+    <label for="filterSvc">Какая услуга нужна?</label>
+    <div><select id="filterSvc"><option value="">Все свободные окна</option></select>
+      <button id="clearFilter" hidden aria-label="Сбросить услугу">×</button></div>
+    <button id="nearest" hidden>Найти ближайшее время</button>
+    <p id="result" role="status"></p>
+  </div>
   <div id="status"><span id="sync" role="status"></span> <button id="reload">Обновить</button></div>
   <div class="wrap" id="grid"></div>
+  <footer>Море красок · Планер 2</footer>
 </div>
 
 <dialog id="month" aria-labelledby="caption">
@@ -237,7 +271,7 @@ function applyNames(x){
   if(!x||!x.записи||!x.записи.length)return x;
   var m=load('names')||{},pending=load('pending')||{};
   x.записи.forEach(function(b){
-    var p=m[b.id];
+    var p=pending[b.id]||m[b.id];
     if(p&&(pending[b.id]||!b.имя||NONAME.test(b.имя))){
       b.имя=p.н;
       if(pending[b.id]||!b.телефон)b.телефон=p.т||'';
@@ -296,9 +330,11 @@ function flushNames(){
 document.getElementById('gateOk').onclick=function(){
   var v=document.getElementById('gateKey').value.trim();
   var m=v.match(/key=([a-f0-9]{16,})/i);
-  KEY=m?m[1]:v;
-  if(!KEY)return;
-  save('key',KEY);location.reload();
+  var input=m?m[1]:v;
+  if(!/^[a-f0-9]{16,}$/i.test(input)){
+    alert('Вставьте полную ссылку из бота.');return;
+  }
+  location.replace(location.pathname+'#key='+input);location.reload();
 };
 
 // ---- сеть ----
@@ -340,7 +376,7 @@ function get(path){
 
 function api(path,opts){
   var bad=load('bad')||{},now=Date.now(),good=load('host');
-  var order=HOSTS.filter(function(h){return !(bad[h]&&now-bad[h]<300000)});
+  var order=HOSTS.filter(function(h){return h===good||!(bad[h]&&now-bad[h]<300000)});
   if(!order.length)order=HOSTS.slice();
   if(good&&order.indexOf(good)>0)order=[good].concat(order.filter(function(h){return h!==good}));
   function attempt(i){
@@ -351,6 +387,8 @@ function api(path,opts){
     }).catch(function(e){
       if(e.status===403)throw e;
       var b=load('bad')||{};b[order[i]]=Date.now();save('bad',b);
+      // После таймаута добавления сначала сверяем расписание. Повтор может создать дубль.
+      if(path.startsWith('/planer/add?day='))throw e;
       if(i+1<order.length)return attempt(i+1);
       throw e;
     });
@@ -372,7 +410,7 @@ function setOffline(on){
   retry.textContent='Повторить';retry.onclick=refresh;banner.append(retry);
 }
 
-var currentServices=null, catalogFresh=false, monthKey='', months={}, inflight={}, generation=0, synced=false, navTimer;
+var suggestedStart=null, filter=null, findSeq=0, syncTimer, lastSynced=0, finding=false, currentServices=null, catalogFresh=false, monthKey='', months={}, inflight={}, generation=0, synced=false, navTimer;
 function byId(id){return document.getElementById(id)}
 function dayUrl(d){return '/planer/data?day='+d+(catalogFresh?'&svc=0':'')}
 function keyOf(d){return d.slice(0,7)}
@@ -382,7 +420,7 @@ function snapshot(d){
   return months[k];
 }
 function summary(d){
-  if(data&&data.day===d)return data;
+  if(data&&data.day===d&&(!snapshot(d)||data.savedAt>=snapshot(d).savedAt))return data;
   var m=snapshot(d),row=m?.days?.[d];
   if(row&&row.day===d&&Array.isArray(row.записи))return row;
   var cached=load('day_'+d);
@@ -394,7 +432,10 @@ function cachedDay(d){
   return applyNames({...row,savedAt:m.savedAt,записи:row.записи.map(b=>({...b}))});
 }
 function catalog(d){
-  if(d.услуги?.length){currentServices=d.услуги;save('svc',d.услуги);catalogFresh=true}
+  if(d.услуги?.length){
+    currentServices=d.услуги;save('svc',d.услуги);catalogFresh=true;
+    if(filter)filter=currentServices.find(x=>x.имя===filter.имя)||null;
+  }
 }
 function fetchMonth(k){
   if(inflight[k])return inflight[k];
@@ -413,21 +454,28 @@ function fetchMonth(k){
   inflight[k]=task;return task;
 }
 function changed(){
-  generation++;refreshSequence++;inflight={};
-  delete months[keyOf(day)];drop('month_'+keyOf(day));
+  generation++;refreshSequence++;inflight={};cancelSearch();
+  save('plannerUpdated',{day:day,at:Date.now()});
+  var snap=snapshot(day);
+  if(snap?.days?.[day]){
+    snap.days[day].записи=data.записи.map(b=>({
+      id:b.id,начало:b.начало,конец:b.конец,время:b.время,услуга:b.услуга,пришёл:b.пришёл
+    }));
+    save('month_'+keyOf(day),snap);
+  }
   saveDay(day,data);render();refresh();
 }
 function updateStatus(text){
   byId('sync').textContent=text;
 }
 function markFresh(){
-  synced=true;setOffline(false);
+  synced=true;lastSynced=Date.now();setOffline(false);
   updateStatus('Обновлено в '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
 }
 async function refresh(){
   clearTimeout(navTimer);
   var d=day,k=keyOf(d),seq=++refreshSequence;
-  function active(){return day===d&&refreshSequence===seq}
+  function active(){return day===d&&refreshSequence===seq&&navigator.onLine}
   if(!KEY||!d)return;
   if(!navigator.onLine){synced=false;setOffline(true);return}
   updateStatus('Обновляю…');
@@ -452,14 +500,16 @@ async function refresh(){
     if(detail.day!==d||!Array.isArray(detail.записи))throw new Error('Invalid day');
     catalog(detail);saveDay(d,detail);
     data=applyNames(detail);markFresh();render();
+    if(data.записи.some(b=>b.изПамяти))updateStatus('Контакты из памяти телефона');
     if(detail.хранилище==='ок')flushNames();
   }catch(e){
     if(!active())return;
-    if(fast){updateStatus('Время обновлено · контакты из памяти телефона');return}
+    if(fast){data.хранилище='недоступно';render();updateStatus('Время обновлено · контакты из памяти телефона');return}
     synced=false;setOffline(true);
   }
 }
 function selectDay(d){
+  cancelSearch();
   clearTimeout(navTimer);refreshSequence++;
   day=d;data=cachedDay(d);synced=false;setOffline(false);render();
   updateStatus(data?'Сохранённые данные · обновляю…':'Загружаю расписание…');
@@ -481,6 +531,7 @@ function drawMonth(){
   byId('dates').innerHTML=html;
 }
 function openMonth(k){
+  cancelSearch();
   monthKey=k;drawMonth();
   if(!byId('month').open)byId('month').showModal();
   var note=byId('monthStatus');
@@ -507,9 +558,10 @@ function earliest(){
 }
 function freeBlock(from,to){
   var start=Math.max(earliest(),Math.ceil(from/STEP)*STEP),end=Math.min(to,TO);
-  if(start+15>end)return '';
+  var duration=filter?.мин||15;
+  if(start+duration>end)return '';
   var html='<details data-start="'+start+'"><summary><span>'+hhmm(start)+' – '+hhmm(end)+'<small>Свободно</small></span></summary><div class="times">';
-  for(var m=start;m+15<=end;m+=STEP){
+  for(var m=start;m+duration<=end;m+=STEP){
     html+='<button class="cell" data-min="'+m+'" aria-label="Записать на '+hhmm(m)+'">'+hhmm(m)+'</button>';
   }
   return html+'</div></details>';
@@ -518,7 +570,7 @@ function timeline(cached){
   var html='',at=FROM;
   for(var b of cached.записи.slice().sort((a,b)=>a.начало-b.начало)){
     if(cached.рабочий)html+=freeBlock(at,b.начало);
-    var name=b.имя&&!NONAME.test(b.имя)?b.имя:'Без имени';
+    var name=b.имя&&!NONAME.test(b.имя)?b.имя:(!cached.хранилище&&navigator.onLine?'Загружаю имя…':'Имя недоступно');
     html+='<button class="bk" data-id="'+Number(b.id)+'"><strong>'+hhmm(b.начало)+'<small>'+hhmm(b.конец)+'</small></strong>'+
       '<span><b>'+esc(name)+'</b><small>'+esc(b.услуга)+'</small>'+
       (b.телефон&&b.телефон!=='не указан'?'<small>'+esc(b.телефон)+'</small>':'')+
@@ -527,6 +579,7 @@ function timeline(cached){
     at=Math.max(at,b.конец);
   }
   if(cached.рабочий)html+=freeBlock(at,TO);
+  if(filter&&cached.рабочий&&!html.includes('<details'))html+='<p class="empty">На эту услугу свободного времени нет.</p>';
   return html||'<p class="empty">'+(!cached.рабочий?'Выходной':day<today()?'Записей не было':'Свободного времени не осталось')+'</p>';
 }
 // ---- отрисовка ----
@@ -554,7 +607,7 @@ function render(){
   var cached=data&&data.day===day?data:cachedDay(day);
   data=cached;
   var p=day.split('-');
-  document.getElementById('dt').textContent=cached?cached.подпись:(+p[2])+'.'+p[1];
+  document.getElementById('dt').textContent=cached?.подпись||new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'long'});
   document.getElementById('cnt').textContent=cached?(cached.записи.length?'Записей: '+cached.записи.length:'записей нет'):'загружаю…';
   /* Когда хранилище имён молчит (так было 11 октября из-за аварии в Яндекс
      Облаке), мастер видела записи без имён и не понимала, чьи они. Пишем
@@ -586,6 +639,9 @@ function render(){
         return '<option value="'+x.имя+'">'+x.имя+' · '+x.мин+' мин</option>'}).join('')+'</optgroup>';
     }).join('');
     sel.dataset.catalog=JSON.stringify(svcList);
+    var picker=byId('filterSvc');
+    picker.innerHTML='<option value="">Все свободные окна</option>'+sel.innerHTML;
+    picker.value=filter?.имя||'';
   }
   drawStrip();
   var g=document.getElementById('grid');
@@ -601,6 +657,11 @@ function render(){
   var html=timeline(cached);
   if(g._timeline!==html||!g.querySelector('details,.bk')){
     g.innerHTML=html;g._timeline=html;
+    if(suggestedStart!==null){
+      var suggestion=g.querySelector('.cell[data-min="'+suggestedStart+'"]');
+      if(suggestion)suggestion.classList.add('hit');
+      else{cancelSearch();byId('result').textContent='Расписание изменилось. Повторите поиск.'}
+    }
     if(keep){
       var group=g.querySelector('details[data-start="'+opened+'"]');if(group)group.open=true;
     }
@@ -614,14 +675,15 @@ byId('strip').onclick=e=>{var b=e.target.closest('[data-d]');if(b)selectDay(b.da
 document.getElementById('grid').addEventListener('click',function(e){
   var free=e.target.closest('.cell');
   if(free){
-    if(!navigator.onLine||!synced){
+    cancelSearch();
+    if(!navigator.onLine||!synced||Date.now()-lastSynced>45000){
       updateStatus('Перед записью нужно обновить день');
       if(navigator.onLine){
         var requested=day,start=free.dataset.min;
         refresh().then(function(){
           if(!synced||requested!==day||document.querySelector('dialog[open]'))return;
           var button=byId('grid').querySelector('.cell[data-min="'+start+'"]');
-          if(button)button.click();else updateStatus('Это время уже занято. Выберите другое.');
+          if(button&&Date.now()-lastSynced<45000)button.click();else updateStatus('Это время уже занято. Выберите другое.');
         });
       }
       return;
@@ -638,6 +700,7 @@ document.getElementById('grid').addEventListener('click',function(e){
     });
     var choices=new Set(available.map(s=>s.имя));
     for(var option of select.options)option.disabled=!choices.has(option.value);
+    if(filter&&choices.has(filter.имя))select.value=filter.имя;
     if(!choices.has(select.value))select.value=available.length?available[0].имя:'';
     document.getElementById('addOk').disabled=!available.length;
     var quick=document.getElementById('quick');
@@ -659,7 +722,7 @@ document.getElementById('grid').addEventListener('click',function(e){
     select.onchange();
     document.getElementById('add').showModal();return}
   var bk=e.target.closest('.bk');
-  if(bk&&data){var b=data.записи.find(function(x){return x.id==bk.dataset.id});if(!b)return;
+  if(bk&&data){cancelSearch();var b=data.записи.find(function(x){return x.id==bk.dataset.id});if(!b)return;
     pickId=b.id;
     document.getElementById('actionMessage').textContent='';
     byId('infoTitle').textContent=b.имя&&!NONAME.test(b.имя)?b.имя:'Без имени';
@@ -719,6 +782,7 @@ document.getElementById('infoEditBtn').onclick=function(){
   var body={id:pickId,name:byId('enm').value.trim(),phone:byId('eph').value.trim()};
   msg.className='msg err';
   if(!body.name){msg.textContent='Введите имя';return}
+  if(!navigator.onLine||!synced){msg.textContent='Для изменения контактов обновите день при подключении к сети.';return}
   if(flushing&&load('pending')?.[body.id]){msg.textContent='Синхронизация имени. Повторите чуть позже.';return}
   var lock=dialog.querySelectorAll('button,input');
   lock.forEach(b=>b.disabled=true);dialog.oncancel=e=>e.preventDefault();
@@ -738,6 +802,11 @@ document.getElementById('addOk').onclick=function(){
   var body={start:pickStart,service:document.getElementById('svc').value,
     name:document.getElementById('nm').value.trim(),phone:document.getElementById('ph').value.trim()};
   var ok=document.getElementById('addOk');
+  var chosen=(currentServices||load('svc')||[]).find(x=>x.имя===body.service);
+  if(!chosen||pickStart<earliest()||!data?.рабочий||data.day!==day||
+      pickStart+chosen.мин>TO||data.записи.some(b=>pickStart<b.конец&&b.начало<pickStart+chosen.мин)){
+    byId('addMsg').className='msg err';byId('addMsg').textContent='Время недоступно. Обновите день и выберите другое окно.';return;
+  }
   if(!synced||!navigator.onLine){
     byId('addMsg').className='msg err';byId('addMsg').textContent='Нет связи. Проверьте день после подключения.';return;
   }
@@ -767,27 +836,120 @@ document.getElementById('addOk').onclick=function(){
         m.textContent=(r&&r.error)||'Не получилось'}
     })
     .catch(function(){ok.disabled=false;var m=document.getElementById('addMsg');m.className='msg err';
-      m.textContent='Ответ не получен. Проверьте расписание перед повтором.'})
+      m.textContent='Ответ не получен. Закройте форму и проверьте расписание перед повтором.';ok.disabled=true;refresh()})
     .finally(function(){ok.textContent='Записать';dialog.oncancel=null;document.getElementById('addCancel').disabled=false});
 };
 document.getElementById('infoDel').onclick=function(){
   if(confirm('Отменить запись и освободить время?'))changeBooking('cancel',{id:pickId});
 };
 
-window.addEventListener('online',function(){setOffline(false);refresh()});
-window.addEventListener('offline',function(){synced=false;setOffline(true)});
-document.addEventListener('visibilitychange',function(){
-  if(KEY&&day&&!document.hidden&&!document.querySelector('dialog[open]'))refresh();
+// Для звонка клиента подбираем первое подходящее начало с шагом сетки.
+function firstFit(row,minutes,earliestStart){
+  if(!row.рабочий||!Number.isFinite(minutes)||minutes<=0)return null;
+  var start=Math.max(FROM,Math.ceil(earliestStart/STEP)*STEP);
+  for(var b of row.записи.slice().sort((x,y)=>x.начало-y.начало)){
+    if(start+minutes<=b.начало)break;
+    start=Math.max(start,Math.ceil(b.конец/STEP)*STEP);
+  }
+  return start+minutes<=TO?start:null;
+}
+function cancelSearch(){
+  suggestedStart=null;
+  var hit=byId('grid').querySelector('.cell.hit');if(hit)hit.classList.remove('hit');
+  findSeq++;finding=false;
+  byId('nearest').disabled=false;
+  byId('result').textContent='';
+}
+function setFilter(name){
+  cancelSearch();
+  filter=(currentServices||load('svc')||[]).find(x=>x.имя===name)||null;
+  byId('filterSvc').value=filter?.имя||'';
+  byId('clearFilter').hidden=byId('nearest').hidden=!filter;
+  render();
+}
+byId('filterSvc').onchange=e=>setFilter(e.target.value);
+byId('clearFilter').onclick=()=>setFilter('');
+byId('nearest').onclick=async function(){
+  if(!filter||finding)return;
+  var run=++findSeq,minutes=filter.мин,first=today(),result=byId('result');
+  if(!navigator.onLine){result.textContent='Для поиска нужна сеть. Сохранённые дни можно посмотреть в календаре.';return}
+  this.disabled=finding=true;
+  result.textContent='Проверяю ближайшие 30 дней…';
+  try{
+    var m;
+    for(var i=0;i<30;i++){
+      var d=shiftDay(first,i);
+      if(!m||m.month!==keyOf(d))m=await fetchMonth(keyOf(d));
+      if(run!==findSeq)return;
+      if(!m.days[d])throw new Error('unknown');
+      var t=new Date(Date.now()+5*3600000);
+      var min=first===d?t.getUTCHours()*60+t.getUTCMinutes():FROM;
+      var fit=firstFit(m.days[d],minutes,min);
+      if(fit===null)continue;
+      selectDay(d);
+      markFresh();
+      var cell=byId('grid').querySelector('.cell[data-min="'+fit+'"]');
+      if(!cell){result.textContent='Время изменилось. Повторите поиск.';return}
+      suggestedStart=fit;cell.closest('details').open=true;cell.classList.add('hit');
+      result.textContent=m.days[d].подпись+' · '+hhmm(fit)+' – '+hhmm(fit+minutes);
+      var top=document.querySelector('.top').getBoundingClientRect().bottom;
+      if(cell.getBoundingClientRect().bottom>window.innerHeight-24||cell.getBoundingClientRect().top<top)
+        cell.scrollIntoView({block:'center'});
+      return;
+    }
+    result.textContent='В ближайшие 30 дней подходящих окон нет.';
+  }catch(e){if(run===findSeq)result.textContent='Не удалось проверить все дни. Повторите поиск.'}
+  finally{if(run===findSeq){this.disabled=finding=false}}
+};
+function syncWhenReady(){
+  clearTimeout(syncTimer);
+  if(!KEY||!day||document.hidden||!navigator.onLine)return;
+  if(finding||document.querySelector('dialog[open]')){syncTimer=setTimeout(syncWhenReady,4000);return}
+  refresh();
+}
+window.addEventListener('storage',function(e){
+  if(!KEY||!day||!e.key)return;
+  if(e.key==='mk_plannerUpdated'||e.key==='mk_day_'+day){
+    // Не зацикливаем обмен: другие вкладки тоже сохраняют ответ на GET.
+    if(e.key==='mk_day_'+day){
+      var copy=loadDay(day);
+      if(!copy||copy.savedAt<=data?.savedAt||document.querySelector('dialog[open]'))return;
+      if(JSON.stringify(data?.записи)===JSON.stringify(copy.записи)&&copy.рабочий===data?.рабочий)return;
+      data=copy;render();
+    }
+    clearTimeout(syncTimer);syncTimer=setTimeout(syncWhenReady,300);
+  }
 });
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+window.addEventListener('online',syncWhenReady);
+window.addEventListener('offline',function(){refreshSequence++;cancelSearch();synced=false;setOffline(true)});
+document.addEventListener('visibilitychange',function(){
+  if(!document.hidden)syncWhenReady();
+});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(function(){});
 // ---- ключ доступа ----
 (function(){
-  var q=new URLSearchParams(location.search).get('key');
-  if(q){KEY=q;save('key',q);history.replaceState(null,'','planer.html');}
-  else KEY=load('key');
+  var q=new URLSearchParams(location.hash.slice(1)).get('key')||new URLSearchParams(location.search).get('key');
+  var prior=load('key');
+  if(q)history.replaceState(null,'',location.pathname);
+  if(q&&/^[a-f0-9]{16,}$/i.test(q)){
+    if(prior&&prior!==q){
+      if(Object.keys(load('pending')||{}).length){
+        alert('Сначала отправьте несохранённые контакты в прежнем планере.');
+        q=prior;
+      }else{
+        Object.keys(localStorage).filter(function(k){return /^mk_(day_|month_|names$)/.test(k)})
+          .forEach(function(k){localStorage.removeItem(k)});
+      }
+    }
+    KEY=q;save('key',q);
+  }else KEY=prior;
   if(!KEY){document.getElementById('gate').hidden=false;return}
   document.getElementById('app').hidden=false;
   selectDay(today());
+  setInterval(function(){
+    if(!document.hidden&&navigator.onLine&&!finding&&!document.querySelector('dialog[open]')&&Date.now()-lastSynced>45000)
+      refresh();
+  },60000);
 })();
 </script>
 </body>
