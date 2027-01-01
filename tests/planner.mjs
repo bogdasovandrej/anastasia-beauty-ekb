@@ -207,3 +207,22 @@ test('original installed shortcut and alternate URL keep the same planner and th
   assert.match(planner,/function fetchMonth/);
   assert.match(planner,/filterSvc/);
 });
+
+test('manual appointments: private, bounded, atomic overlap guard, explicit closed-day exception', async()=>{
+  const {api,db,context,env}=setup();
+  db.exec("ALTER TABLE bookings ADD COLUMN created_at TEXT; INSERT INTO off_days VALUES ('2028-02',29)");
+  const day='2028-02-29', path='add?day='+day;
+  const body={name:'Пример',start:600,service:'Запись вручную',duration:120,allowOff:true};
+  assert.equal((await api(path,body,'wrong')).status,403);
+  const external=await context.createBooking(env,{...body,day,phone:'79000000000',silent:true});
+  assert.equal(external.ok,false);
+  for(const delta of [{allowOff:false},{duration:0},{duration:-30},{duration:31},{start:1140},{start:570}]){
+    assert.equal((await api(path,{...body,...delta})).status,400);
+  }
+  const res=await (await api(path,body)).json();
+  assert.equal(res.ok,true);assert.equal(res.end,'12:00');
+  assert.equal((await api(path,{...body,start:690})).status,400);
+  assert.equal((await api(path,{...body,start:720})).status,200);
+  assert.equal((await (await api('data?day='+day)).json()).рабочий,false);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE service='Запись вручную'").get().n,2);
+});

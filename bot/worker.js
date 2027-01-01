@@ -511,20 +511,26 @@ function cleanField(v, max) {
    в базу, а сохранение имени в хранилище и уведомления мастеру идут уже после
    ответа. Раньше сайт ждал всю цепочку — хранилище (секунды), Telegram, МАКС —
    и не дожидался: запись создавалась, а клиент видел «не удалось записаться». */
-async function createBooking(env, body, ctx) {
+// The fourth argument is supplied only by the authenticated planner.
+async function createBooking(env, body, ctx, manual = null) {
   const name = cleanField(body.name, 80);
   const phone = cleanField(body.phone, 30);
   const service = canonService(cleanField(body.service, 80));
   const day = cleanField(body.day, 10);
-  const start = parseInt(body.start, 10);
+  const start = Number(body.start);
 
   if (cleanField(body.website, 50)) return { ok: false, error: 'Обновите страницу и повторите запись' };
   if (!name || !phone) return { ok: false, error: 'Укажите имя и телефон' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, error: 'Выберите день' };
-  const dur = DURATION[service];
-  if (!dur) return { ok: false, error: 'Выберите услугу' };
-  if (!(start >= WORK_FROM && start + dur <= WORK_TO)) return { ok: false, error: 'Выберите время' };
-  if (!(await isWorkingDay(env, day))) return { ok: false, error: 'В этот день мастер не работает' };
+  const custom = manual && service === 'Запись вручную';
+  const dur = custom ? manual.duration : DURATION[service];
+  if (!Number.isInteger(dur) || dur < 15 || dur % 15 !== 0) return { ok:false, error:'Проверьте услугу и длительность' };
+  if (!Number.isInteger(start) || start % STEP !== 0 || start < WORK_FROM || start + dur > WORK_TO)
+    return { ok:false, error:'Выберите время с 08:00 до 20:00' };
+  if (!Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0,10) !== day)
+    return { ok:false, error:'Выберите день' };
+  if (!(custom && manual.allowOff === true) && !(await isWorkingDay(env, day)))
+    return { ok: false, error: 'В этот день мастер не работает' };
 
   const now = nowEkb();
   if (day < now.day || (day === now.day && start < now.min)) {
@@ -540,7 +546,7 @@ async function createBooking(env, body, ctx) {
   )
     .bind(day, start, service, new Date(Date.now() - 180000).toISOString())
     .first();
-  if (same) {
+  if (same && same.end_min === start + dur) {
     const personal = await pdLoad(env, same.id);
     if (personal && personal.name === name && phone.replace(/\D/g, '') === String(personal.phone || '').replace(/\D/g, '')) {
       return { ok: true, id: same.id, start: hhmm(same.start_min), end: hhmm(same.end_min), повтор: true };
@@ -1736,7 +1742,7 @@ async function monthData(env, day, withServices) {
   const last = new Date(Date.UTC(+month.slice(0,4), +month.slice(5), 0)).getUTCDate();
   for (let i = 1; i <= last; i++) {
     const d = month + '-' + String(i).padStart(2, '0');
-    days[d] = { day: d, подпись: ruDay(d), рабочий: !!open.results.length && !closed.has(i), записи: [] };
+    days[d] = { day: d, manual: true, подпись: ruDay(d), рабочий: !!open.results.length && !closed.has(i), записи: [] };
   }
   for (const b of visits.results) if (days[b.day]) days[b.day].записи.push(plannerRow(b));
   return { month, days, услуги: plannerServices(withServices) };
@@ -1750,7 +1756,7 @@ async function dayData(env, day, withServices) {
     isWorkingDay(env, day),
   ]);
   return {
-    day, подпись: ruDay(day), рабочий: working,
+    day, manual: true, подпись: ruDay(day), рабочий: working,
     хранилище: rows.length && pdDown() ? 'недоступно' : 'ок',
     услуги: plannerServices(withServices),
     записи: rows.map(b => ({ ...plannerRow(b), имя: b.name, телефон: b.phone, пометка: b.note || '' })),
@@ -2845,7 +2851,7 @@ export default {
             day: day,
             start: b.start,
             silent: true,
-          }, ctx);
+          }, ctx, {duration:b.duration, allowOff:b.allowOff});
           return json(res, res.ok ? 200 : 400, cors);
         }
 
