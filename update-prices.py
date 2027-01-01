@@ -189,7 +189,7 @@ ld['hasOfferCatalog'] = {
     'name': 'Услуги студии «Море красок»',
     'itemListElement': offers,
 }
-ld['priceRange'] = '%d–%d ₽' % (min(p for p in prices if p >= 250), max(prices))
+ld['priceRange'] = '%d–%d ₽' % (min(prices), max(prices))
 s = s[:m.start(2)] + '\n' + json.dumps(ld, ensure_ascii=False, indent=2) + '\n' + s[m.end(2):]
 io.open(p, 'w', encoding='utf-8').write(s)
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#faf7f4">
 
-<title>Море красок — стрижки, маникюр, педикюр в Екатеринбурге | Мастер Анастасия</title>
+<title>Море красок — студия красоты на Уралмаше | Стрижки, маникюр и педикюр</title>
 <meta name="description" content="Студия красоты «Море красок» в Екатеринбурге. Мастер Анастасия: маникюр от 1000₽, стрижки от 300₽, окрашивание, педикюр, брови, химическая завивка. Уралмаш, ул. 40-летия Октября, 15, кв. 24.">
 <meta name="keywords" content="маникюр Екатеринбург, стрижки Уралмаш, окрашивание волос, педикюр, брови, химическая завивка, 40-летия Октября, Море красок, мастер Анастасия">
 <link rel="canonical" href="https://more-krasok.ru/">
@@ -59,7 +59,7 @@
       "closes": "20:00"
     }
   ],
-  "priceRange": "250–7500 ₽",
+  "priceRange": "100–7500 ₽",
   "currenciesAccepted": "RUB",
   "paymentAccepted": "Cash, Card",
   "areaServed": "Екатеринбург",
@@ -499,7 +499,7 @@
       }
     ]
   },
-  "hasMap": "https://yandex.ru/maps/?text=%D0%95%D0%BA%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%BD%D0%B1%D1%83%D1%80%D0%B3%2C%20%D1%83%D0%BB%D0%B8%D1%86%D0%B0%2040-%D0%BB%D0%B5%D1%82%D0%B8%D1%8F%20%D0%9E%D0%BA%D1%82%D1%8F%D0%B1%D1%80%D1%8F%2C%2015",
+  "hasMap": "https://yandex.ru/maps/org/more_krasok/134887330329/",
   "sameAs": [
     "https://t.me/Nastasiya0619",
     "https://wa.me/79502074302"
@@ -789,7 +789,39 @@ select.fld{cursor:pointer;appearance:none;background-image:linear-gradient(45deg
 .bform-note{font-size:11.5px;line-height:1.5;color:var(--ink-3);text-align:center}
 .bform-note.ok{color:var(--ok-fg);font-weight:700;font-size:14px}
 .bform-note.err{color:#c0392b;font-weight:700;font-size:13.5px}
-.bform.sent .fld,.bform.sent button{display:none}
+.bform.sent > :not(.bform-note){display:none}
+.service-types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.service-types button,.slots-empty button{font:600 14px/1.3 var(--font-b);padding:10px 6px;min-height:46px;color:var(--ink);border:1px solid var(--line);border-radius:14px;background:var(--surface);cursor:pointer;overflow-wrap:anywhere}
+.service-types [aria-pressed=true]{color:white;background:#7a4053;border-color:#7a4053}
+#bform .fld{font-size:16px;min-width:0}
+#bform .fld-lbl{font-size:12px;color:#625458}
+#serviceList:not([hidden]){display:grid;gap:6px;max-height:min(42vh,380px);overflow-y:auto;scrollbar-width:thin}
+#serviceList button,#serviceCost{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px;border:1px solid #e1d5d4;border-radius:14px;background:white;color:#352729;font:600 14px/1.45 var(--font-b);text-align:left;cursor:pointer}
+#serviceList small,#serviceCost small{display:block;color:#734359;font-size:13px;margin-top:3px}
+#serviceList button::after{content:'›';font-size:20px}
+#serviceCost::after{content:'Изменить';font-size:12px;color:#7a4053}
+#serviceCost[hidden]{display:none}
+#serviceCost[aria-expanded=true]::after{content:'Свернуть'}
+#bform .slot small{display:block;font:inherit;font-size:12px}
+#bform .slot{min-height:46px}
+#bform .slot.on{background:#7a4053}
+#bformNote{font-size:14px}
+html{scroll-padding-top:96px;scroll-padding-bottom:72px}
+#booking .glass,#booking .side,#booking .bform{min-width:0}
+#booking .service-pane{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+#booking .service-pane .fld{font-size:16px;min-width:0}
+#booking .service-pane .fld-lbl{font-size:12px;color:#625458}
+#bform{order:-1;padding-top:0;border-top:0;margin-top:0}
+#bform .slots{scroll-margin-top:12px}
+#booking .cal-cell{animation:none}
+#booking .cal-cell[data-day]{touch-action:manipulation}
+@media(max-width:520px){
+  #booking .glass{padding:16px 10px}
+  #booking .cal-grid,#booking .cal-week{gap:4px}
+  #booking .cal-cell{min-height:42px}
+  #booking .service-types button{font-size:13px}
+  html{scroll-behavior:auto}
+}
 
 /* ---------- вопросы и ответы ---------- */
 .faq{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
@@ -875,7 +907,7 @@ font-weight:700;font-size:15.5px;list-style:none}
     <a href="#faq">Вопросы</a>
     <a href="#contacts">Контакты</a>
   </div>
-  <a href="tel:+79502074302" class="nav-cta">Записаться</a>
+  <a href="#booking" class="nav-cta">Записаться</a>
 </nav>
 
 <header class="hero" id="top">
@@ -893,9 +925,9 @@ font-weight:700;font-size:15.5px;list-style:none}
         <a href="#services" class="btn btn-ghost">Услуги и цены</a>
       </div>
       <div class="hero-stats">
-        <div class="stat"><b data-count="8">8</b><span>услуг</span></div>
+        <div class="stat"><b data-count="8">8</b><span>направлений</span></div>
         <div class="stat"><b>8—20</b><span>часы работы</span></div>
-        <div class="stat"><b class="grad-text" data-count="300" data-prefix="от " data-suffix="₽">от 300₽</b><span>цены</span></div>
+        <div class="stat"><b class="grad-text" data-count="300" data-prefix="от " data-suffix="₽">от 300₽</b><span>стрижки</span></div>
       </div>
     </div>
     <div class="hero-visual rv rv-s" data-par="0.06">
@@ -1069,10 +1101,19 @@ font-weight:700;font-size:15.5px;list-style:none}
   <div class="wrap">
     <div class="sec-head rv">
       <h2 class="h2">Записаться онлайн</h2>
-      <p class="sub">Зелёным отмечены рабочие дни. Выберите день и свободное время — записаться можно прямо здесь.</p>
+      <p class="sub">Выберите услугу, затем день и время. Рабочие дни отмечены зелёным.</p>
     </div>
     <div class="book-grid">
-      <div class="glass rv rv-l">
+      <div class="glass">
+        <div class="service-pane ym-hide-content">
+          <span class="fld-lbl" id="groupTitle">1. Что хотите сделать?</span>
+          <div class="service-types" role="group" aria-labelledby="groupTitle" id="serviceTypes"></div>
+          <select hidden name="service" form="bform" id="bformSvc" aria-label="Услуга"></select>
+          <div id="serviceList" hidden role="group" aria-label="Услуги"></div>
+          <button type="button" id="serviceCost" hidden aria-expanded="false" aria-controls="serviceList"></button>
+
+          <span class="fld-lbl">2. День</span>
+        </div>
         <div class="cal-head">
           <button class="cal-nav" id="prevM" aria-label="Предыдущий месяц">←</button>
           <h3 id="calTitle">—</h3>
@@ -1087,7 +1128,7 @@ font-weight:700;font-size:15.5px;list-style:none}
         <p class="cal-status" id="calStatus"></p>
         <div class="cal-next" id="calNext" hidden></div>
       </div>
-      <div class="side rv rv-r">
+      <div class="side">
         <div class="info-row"><span class="ico">🕐</span><div><p class="lbl">Часы работы</p><p class="val">8:00 — 20:00</p></div></div>
         <div class="info-row"><span class="ico">📍</span><div><p class="lbl">Адрес</p><p class="val">Екатеринбург, ул. 40-летия Октября, 15, кв. 24</p></div></div>
         <a href="tel:+79502074302" class="btn btn-brand btn-full"><span>Позвонить · +7 950 207-43-02</span></a>
@@ -1111,15 +1152,10 @@ font-weight:700;font-size:15.5px;list-style:none}
                действия на странице. Без этих меток в запись попадали бы имя
                и телефон, которые человек печатает. -->
         <form class="bform ym-hide-content" id="bform" novalidate>
-          <p class="bform-head">Выберите время</p>
 
           <!-- Шаг «Время» виден всегда, а не появляется после выбора дня:
                иначе нумерация прыгала с 2 на 4 и человек не понимал,
                куда делся третий шаг. -->
-          <label class="fld-lbl">1. Услуга</label>
-          <select class="fld" name="service" id="bformSvc"></select>
-
-          <label class="fld-lbl">2. День</label>
           <p class="bform-hint" id="bformDay">Нажмите зелёный день в календаре</p>
 
           <label class="fld-lbl">3. Время</label>
@@ -1138,7 +1174,7 @@ font-weight:700;font-size:15.5px;list-style:none}
           </label>
 
           <button class="btn btn-brand btn-full" type="submit"><span>Записаться</span></button>
-          <p class="bform-note" id="bformNote">Мастеру придёт уведомление, вам перезвонят. Данные удаляются через полгода.</p>
+          <p class="bform-note" role="status" id="bformNote">Мастеру придёт уведомление, вам перезвонят. Данные удаляются через полгода.</p>
         </form>
       </div>
     </div>
@@ -1150,7 +1186,7 @@ font-weight:700;font-size:15.5px;list-style:none}
     <div class="map-card rv">
       <div class="map-bar">
         <div><p class="lbl">Студия на Уралмаше</p><p class="val">г. Екатеринбург, ул. 40-летия Октября, 15, кв. 24</p></div>
-        <a href="https://yandex.ru/maps/?text=%D0%95%D0%BA%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%BD%D0%B1%D1%83%D1%80%D0%B3%2C%20%D1%83%D0%BB%D0%B8%D1%86%D0%B0%2040-%D0%BB%D0%B5%D1%82%D0%B8%D1%8F%20%D0%9E%D0%BA%D1%82%D1%8F%D0%B1%D1%80%D1%8F%2C%2015" target="_blank" rel="noopener" class="btn btn-ghost">Проложить маршрут →</a>
+        <a href="https://yandex.ru/maps/org/more_krasok/134887330329/" target="_blank" rel="noopener" class="btn btn-ghost">Проложить маршрут →</a>
       </div>
       <iframe title="Карта — ул. 40-летия Октября, 15, кв. 24, Екатеринбург" src="https://yandex.ru/map-widget/v1/?text=%D0%95%D0%BA%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%BD%D0%B1%D1%83%D1%80%D0%B3%2C%20%D1%83%D0%BB%D0%B8%D1%86%D0%B0%2040-%D0%BB%D0%B5%D1%82%D0%B8%D1%8F%20%D0%9E%D0%BA%D1%82%D1%8F%D0%B1%D1%80%D1%8F%2C%2015&z=16" loading="lazy" allowfullscreen></iframe>
     </div>
@@ -1221,7 +1257,7 @@ var RM=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!dock||!form||!('IntersectionObserver' in window))return;
   new IntersectionObserver(function(es){
     dock.classList.toggle('off',es[0].isIntersecting);
-  }).observe(form);
+  }).observe(document.getElementById('booking'));
 })();
 
 // ---- Преимущества ----
@@ -1362,7 +1398,6 @@ function withTimeout(ms){
   return (window.AbortSignal&&AbortSignal.timeout)?{signal:AbortSignal.timeout(ms)}:{};
 }
 /* Чтение спрашиваем у обоих адресов сразу и берём тот, что ответил первым. */
-var bookingHost=null;
 function apiGet(path){
   var fails=0;
   return new Promise(function(res,rej){
@@ -1370,24 +1405,17 @@ function apiGet(path){
       fetch(h+path,withTimeout(6000)).then(function(r){
         if(!r.ok)throw new Error('HTTP '+r.status);
         return r.json();
-      }).then(function(data){if(!bookingHost)bookingHost=h;res(data)}).catch(function(e){if(++fails===2)rej(e)});
+      }).then(function(data){res(data)}).catch(function(e){if(++fails===2)rej(e)});
     });
   });
 }
-/* Запись — по очереди: два адреса сразу создали бы две записи. */
+// Только один POST. После обрыва проверяем день, не повторяем бронь вслепую.
 function apiPost(path,body){
-  function once(h){
-    return fetch(h+path,Object.assign({method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(body)},withTimeout(12000))).then(function(r){
-      /* Ошибка самого шлюза (500) — повод спросить второй адрес. Отказ по делу
-         (400: «в этот день мастер не работает») — готовый ответ, его отдаём как есть.
-         Без этой проверки сайт показывал клиенту «сервис недоступен» вместо записи. */
-      if(r.status>=500)throw new Error('HTTP '+r.status);
-      return r.json().catch(function(){return null});
-    });
-  }
-  var first=bookingHost||API;
-  return once(first).catch(function(){return once(first===API?API2:API)});
+  return fetch(API+path,Object.assign({method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)},withTimeout(12000))).then(function(r){
+    if(r.status>=500)throw new Error('HTTP '+r.status);
+    return r.json();
+  });
 }
 apiGet('/schedule.json').then(function(s){
   if(!s||!s.off||typeof s.off!=='object')return;
@@ -1409,13 +1437,52 @@ var bform=document.getElementById('bform'),bnote=document.getElementById('bformN
 var svcSel=document.getElementById('bformSvc'),dayHint=document.getElementById('bformDay');
 var slotsBox=document.getElementById('bformSlots');
 
-// 45 услуг плоским списком не найти — группируем по категориям
-svcSel.innerHTML=CATALOG.map(function(c){
-  return '<optgroup label="'+c.name+'">'+c.services.map(function(x){
-    var price=x.p==null?'по запросу':x.p+' ₽';
-    return '<option value="'+x.n+'">'+x.n+' · '+price+'</option>';
-  }).join('')+'</optgroup>';
-}).join('');
+var serviceTypes=document.getElementById('serviceTypes'),list=document.getElementById('serviceList'),cost=document.getElementById('serviceCost');
+function describeService(btn,item){
+  var info=document.createElement('span'),size=document.createElement('small');
+  info.textContent=item.n;
+  size.textContent=item.m+' мин · '+(item.p==null?'по запросу':item.p+' ₽');
+  info.append(size);btn.replaceChildren(info);
+}
+function showItems(open){
+  list.hidden=!open;cost.setAttribute('aria-expanded',String(open));
+  if(open)list.scrollTop=0;
+}
+cost.onclick=function(){showItems(list.hidden)};
+function chooseGroup(group){
+  for(var btn of serviceTypes.children)btn.setAttribute('aria-pressed',String(btn.textContent===group.name));
+  svcSel.replaceChildren(new Option('Выберите услугу',''));
+  list.replaceChildren();
+  group.services.forEach(function(x){
+    var btn=document.createElement('button');btn.type='button';
+    describeService(btn,x);
+    btn.onclick=function(){
+      if(bform.classList.contains('sent'))return;
+      svcSel.value=x.n;svcSel.dispatchEvent(new Event('change'));
+      if(!pickedDay){cost.focus({preventScroll:true});cost.scrollIntoView({block:'nearest'})}
+    };
+    list.append(btn);
+    svcSel.add(new Option(x.n+' · '+x.m+' мин · '+(x.p==null?'по запросу':x.p+' ₽'),x.n));
+  });
+  if(group.services.length===1)svcSel.selectedIndex=1;
+  loadSlots();
+}
+CATALOG.forEach(function(c){
+  var btn=document.createElement('button');btn.type='button';btn.textContent=c.name;
+  btn.setAttribute('aria-pressed','false');
+  btn.onclick=function(){
+    if(bform.classList.contains('sent'))return;
+    chooseGroup(c);
+    mkGoal('booking_category_select');
+    if(!svcSel.value){
+      if(window.innerWidth<900)list.scrollIntoView({block:'nearest'});
+      list.firstElementChild.focus({preventScroll:true});
+    }
+  };
+  serviceTypes.append(btn);
+});
+svcSel.add(new Option('Сначала выберите раздел',''));
+
 
 function ruDate(key){
   var p=key.split('-'),d=new Date(+p[0],+p[1]-1,+p[2]);
@@ -1432,22 +1499,30 @@ function resetSlots(msg){
 var slotRequest=0;
 function loadSlots(){
   var request=++slotRequest;
+  var item=CATALOG.flatMap(c=>c.services).find(x=>x.n===svcSel.value);
+  cost.hidden=!item;
+  if(item)describeService(cost,item);
+  showItems(!item&&list.children.length>0);
   if(!pickedDay)return;
+  if(!svcSel.value){resetSlots('Выберите услугу, чтобы увидеть время');return}
   resetSlots('Смотрю свободное время…');
   var svc=svcSel.value;
   Promise.all([
     apiGet('/slots?day='+pickedDay+'&service='+encodeURIComponent(svc)),
-    apiGet('/busy?day='+pickedDay)
+    apiGet('/busy?day='+pickedDay).catch(function(){return {busy:[]}})
   ]).then(function(res){
     if(request!==slotRequest)return;
+    if(!Array.isArray(res[0]?.slots))throw Error('slots');
     var free=(res[0]&&res[0].slots)||[],busy=(res[1]&&res[1].busy)||[];
     if(!free.length&&!busy.length){resetSlots('На этот день свободного времени нет. Позвоните — подберём.');return;}
-    var items=free.map(function(s){return {t:s.start,min:s.min,free:true}})
+    var clock=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    if(free.some(s=>!Number.isInteger(s.min)||!clock.test(s.start)||!clock.test(s.end))||busy.some(s=>!clock.test(s.start)))throw Error('time');
+    var items=free.map(function(s){return {t:s.start,end:s.end,min:s.min,free:true}})
       .concat(busy.map(function(b){return {t:b.start,free:false}}));
     items.sort(function(a,b){return a.t<b.t?-1:1});
     slotsBox.innerHTML=items.map(function(it){
       return it.free
-        ? '<button type="button" class="slot" data-min="'+it.min+'">'+it.t+'</button>'
+        ? '<button type="button" class="slot" data-min="'+Number(it.min)+'">'+it.t+'<small>до '+it.end+'</small></button>'
         : '<span class="slot busy" title="Уже занято">'+it.t+'</span>';
     }).join('');
     if(!free.length){
@@ -1455,13 +1530,17 @@ function loadSlots(){
     }
   }).catch(function(){
     if(request!==slotRequest)return;
-    resetSlots('Не получилось загрузить время. Позвоните, пожалуйста: '+PHONE_TEXT);
+    mkGoal('booking_slots_error');
+    resetSlots('Не удалось загрузить время. ');
+    var retry=document.createElement('button');retry.type='button';retry.textContent='Попробовать ещё раз';retry.onclick=loadSlots;
+    slotsBox.firstChild.append(retry);
   });
 }
 var PHONE_TEXT='+7 950 207-43-02';
 
 // выбор дня в календаре
 document.getElementById('calGrid').addEventListener('click',function(e){
+  if(bform.classList.contains('sent'))return;
   var cell=e.target.closest('[data-day]');
   if(!cell)return;
   pickedDay=cell.dataset.day;
@@ -1470,11 +1549,14 @@ document.getElementById('calGrid').addEventListener('click',function(e){
   mkGoal('booking_day_select');
   render();
   loadSlots();
-  document.getElementById('bform').scrollIntoView({behavior:'smooth',block:'nearest'});
+  if(window.innerWidth<900){
+    (svcSel.value?bform:serviceTypes).scrollIntoView({behavior:RM?'instant':'smooth',block:'start'});
+  }
 });
 svcSel.addEventListener('change',function(){
   mkGoal('booking_service_select');
   loadSlots();
+  if(pickedDay&&svcSel.value&&window.innerWidth<900)bform.scrollIntoView({block:'start'});
 });
 
 // выбор времени
@@ -1502,14 +1584,16 @@ bform.addEventListener('submit',function(e){
   agree.parentNode.classList.remove('bad');
 
   var problem=null;
-  if(!pickedDay)problem='Выберите день в календаре';
+  if(btn.disabled)return;
+  if(!svcSel.value)problem='Выберите раздел и услугу';
+  else if(!pickedDay)problem='Выберите день в календаре';
   else if(pickedStart===null)problem='Выберите время';
   else if(!name)problem='Напишите, как к вам обращаться';
   else if(digits<10)problem='Проверьте номер телефона';
   else if(!agree.checked){problem='Отметьте согласие на обработку данных';agree.parentNode.classList.add('bad')}
   mkGoal('booking_submit_attempt');
   if(problem){
-    mkGoal('booking_validation_error',{reason:!pickedDay?'day':pickedStart===null?'time':!name?'name':digits<10?'phone':'consent'});
+    mkGoal('booking_validation_error',{reason:!svcSel.value?'service':!pickedDay?'day':pickedStart===null?'time':!name?'name':digits<10?'phone':'consent'});
     bnote.className='bform-note err';bnote.textContent=problem;return;
   }
 
@@ -1517,22 +1601,22 @@ bform.addEventListener('submit',function(e){
   var submittedDay=pickedDay,submittedStart=pickedStart,submittedService=svcSel.value;
   apiPost('/book',{name:name,phone:phone,service:submittedService,
     day:submittedDay,start:submittedStart}).then(function(res){
-    if(res&&res.ok){
+    if(res&&res.ok&&res.id){
       bform.classList.add('sent');
+      if(res.безИмени){
+        bnote.className='bform-note err';
+        bnote.textContent='Время занято за вами, но контакты не сохранились. Позвоните мастеру '+PHONE_TEXT+' и назовите дату и время '+ruDate(submittedDay)+' в '+res.start+'.';
+        mkGoal('booking_contact_error');return;
+      }
       bnote.className='bform-note ok';
-      /* Напоминание умеем слать только тем, кто записался через бота:
-         у записи с сайта нет чата, куда писать. Поэтому предлагаем бота
-         прямо в подтверждении, пока человек доволен и внимателен. */
-      bnote.innerHTML='✅ Вы записаны<br>'+ruDate(submittedDay)+
-        (res.start?', '+res.start+'—'+res.end:'')+'<br>'+submittedService+
-        '<br><br>Анастасия свяжется с вами, чтобы подтвердить.'+
-        '<br><br><a href="https://t.me/more_krasok_zapis_bot" target="_blank" rel="noopener" '+
-        'style="color:var(--rose-deep);font-weight:700">Напомнить о записи в Telegram →</a>';
+      bnote.textContent='Заявка принята · '+ruDate(submittedDay)+' · '+res.start+'–'+res.end+' · '+submittedService+'. Мастер свяжется с вами для подтверждения.';
+      bnote.scrollIntoView({block:'center'});
       mkGoal('booking_success',mkExperimentParams());
       mkGoal('booking',mkExperimentParams());
       return;
     }
-    fail(res&&res.error);
+    if(!res||res.ok){lostAnswer();return}
+    fail(res.error);
   }).catch(function(){lostAnswer()});
 
   /* Ответ не дошёл (слабая связь, обрыв). Запись при этом могла создаться —

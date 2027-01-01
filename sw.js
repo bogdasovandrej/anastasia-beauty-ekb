@@ -3,7 +3,7 @@
    При открытии проверяем обновления. Если сеть медленная или недоступна,
    используем сохранённую страницу. Запросы к серверу через кэш не идут — их данные
    планер сам складывает в память телефона. */
-var CACHE = 'mk-planer-v10';
+var CACHE = 'mk-planer-v12';
 var FILES = ['planer.html', 'planer-v2.html', 'planer-v2.webmanifest', 'manifest.webmanifest', 'images/logo.jpg', 'favicon.svg'];
 
 self.addEventListener('install', function (e) {

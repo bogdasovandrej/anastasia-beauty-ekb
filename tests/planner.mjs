@@ -226,3 +226,27 @@ test('manual appointments: private, bounded, atomic overlap guard, explicit clos
   assert.equal((await (await api('data?day='+day)).json()).рабочий,false);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE service='Запись вручную'").get().n,2);
 });
+
+test('phone: durable draft, explicit cleanup, fail closed when out of storage',()=>{
+  const c=phone(),disk={};
+  c.localStorage=Object.assign(disk,{getItem:k=>disk[k],setItem:(k,v)=>{disk[k]=v},removeItem:k=>{delete disk[k]}});
+  c.day='2099-12-03';c.crypto={randomUUID:()=>'example'};
+  const b={name:'Пример',service:'Запись вручную',start:600,duration:120};
+  assert.ok(c.persistDraft(b));
+  const reopened=phone();
+  reopened.localStorage=c.localStorage;
+  assert.equal(reopened.drafts()[0].body.duration,120);
+  assert.equal(reopened.drafts()[0].day,c.day);
+  reopened.drop('draft_example');assert.equal(reopened.drafts().length,0);
+  c.localStorage.setItem=()=>{throw Error('quota')};
+  assert.equal(c.persistDraft(b),false);
+});
+test('duration filter respects end of day, adjoining appointments and exceptions',()=>{
+  const c=phone();c.day='2099-12-03';c.durationFilter=120;
+  c.data={рабочий:true,записи:[{id:1,начало:600,конец:720,имя:'Тест'}]};
+  assert.equal(c.fits(480,120),true);assert.equal(c.fits(510,120),false);
+  assert.equal(c.fits(720,120),true);assert.equal(c.fits(1080,120),true);assert.equal(c.fits(1110,120),false);
+  assert.doesNotMatch(c.timeline(c.data),/data-min="510"|data-min="1110"/);
+  c.data.рабочий=false;
+  const closed=c.timeline(c.data);assert.match(closed,/Тест/);assert.doesNotMatch(closed,/data-min/);
+});
